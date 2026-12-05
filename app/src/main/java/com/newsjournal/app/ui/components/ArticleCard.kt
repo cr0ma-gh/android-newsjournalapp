@@ -65,7 +65,7 @@ fun ArticleCard(
                 val subtitle = buildList {
                     if (rank != null) add("#$rank")
                     if (article.category.isNotBlank()) add(article.category)
-                    addAll(article.matchedInterests.take(2))
+                    addAll(article.matchedInterests.filterNot { it.equals(article.category, ignoreCase = true) }.take(2))
                 }.joinToString(" · ")
                 if (subtitle.isNotEmpty()) {
                     Text(subtitle, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)

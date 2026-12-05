@@ -1,6 +1,8 @@
 package com.newsjournal.app
 
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import com.newsjournal.app.ui.theme.NewsJournalTheme
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -26,7 +28,7 @@ import java.time.temporal.ChronoUnit
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
 class ScreenshotTest {
 
-    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+    @get:Rule val compose = createComposeRule()
 
     companion object {
         private fun ago(h: Long) = Instant.now().minus(h, ChronoUnit.HOURS).toString()
@@ -59,18 +61,17 @@ class ScreenshotTest {
 
     @Test
     fun screens() {
-        compose.waitForIdle()
-        compose.activityRule.scenario.recreate()
+        compose.setContent { NewsJournalTheme { NewsJournalApp() } }
         compose.waitUntil(5000) { compose.onAllNodes(androidx.compose.ui.test.hasText("La BCE taglia i tassi di un quarto di punto")).fetchSemanticsNodes().isNotEmpty() }
         compose.onRoot().captureRoboImage("../screenshots/1_in_evidenza.png")
         compose.onNodeWithText("Vertice UE: accordo sul nuovo patto per la difesa comune").performClick()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("../screenshots/2_articolo.png")
-        compose.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
-        compose.onNodeWithText("Per te").performClick()
+        compose.onNodeWithContentDescription("Indietro").performClick()
+        compose.onNodeWithText("Per te", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("../screenshots/3_per_te.png")
-        compose.onNodeWithText("Preferenze").performClick()
+        compose.onNodeWithText("Preferenze", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("../screenshots/4_preferenze.png")
     }

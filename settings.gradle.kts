@@ -9,7 +9,7 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
-        maven("https://repo1.maven.org/maven2") // mirror di Maven Central
+        maven("https://maven-central.storage-download.googleapis.com/maven2") // mirror Google di Maven Central
         mavenCentral()
     }
 }

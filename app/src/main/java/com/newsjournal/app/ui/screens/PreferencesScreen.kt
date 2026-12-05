@@ -123,16 +123,22 @@ fun PreferencesScreen(vm: AppViewModel, onDone: () -> Unit) {
             Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
                 Text("CORRISPONDENZA", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Spacer(Modifier.height(8.dp))
+                val segColors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                    activeContentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     SegmentedButton(
                         selected = !prefs.matchAllKeywords,
                         onClick = { vm.updatePrefs { it.copy(matchAllKeywords = false) } },
                         shape = SegmentedButtonDefaults.itemShape(0, 2),
+                        colors = segColors,
                     ) { Text("Qualsiasi parola") }
                     SegmentedButton(
                         selected = prefs.matchAllKeywords,
                         onClick = { vm.updatePrefs { it.copy(matchAllKeywords = true) } },
                         shape = SegmentedButtonDefaults.itemShape(1, 2),
+                        colors = segColors,
                     ) { Text("Tutte le parole") }
                 }
             }

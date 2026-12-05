@@ -166,7 +166,7 @@ private fun ArticleBody(
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             if (article.category.isNotBlank()) Pill(article.category)
-            article.matchedInterests.take(3).forEach { Pill(it, color = MaterialTheme.colorScheme.secondary) }
+            article.matchedInterests.filterNot { it.equals(article.category, ignoreCase = true) }.take(3).forEach { Pill(it, color = MaterialTheme.colorScheme.secondary) }
         }
         if (article.importance >= 4) {
             Spacer(Modifier.height(10.dp))

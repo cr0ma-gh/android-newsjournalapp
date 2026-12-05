@@ -125,6 +125,7 @@ fun FeedScreen(
                 Text(
                     when {
                         state.loading -> "Claude sta cercando le notizie sul web…"
+                        updated == "ora" -> "Aggiornato ora · scelte da Claude"
                         updated.isNotEmpty() -> "Aggiornato $updated fa · scelte da Claude"
                         else -> "Scelte e riassunte da Claude"
                     },
