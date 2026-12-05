@@ -36,6 +36,14 @@ class NewsStore(context: Context) {
         File(dir, "$name.json").writeText(json.encodeToString(FeedSnapshot.serializer(), snapshot))
     }
 
+    suspend fun loadDeepDive(articleId: String): String? = withContext(Dispatchers.IO) {
+        File(dir, "deep_$articleId.txt").takeIf { it.exists() }?.readText()
+    }
+
+    suspend fun saveDeepDive(articleId: String, text: String) = withContext(Dispatchers.IO) {
+        File(dir, "deep_$articleId.txt").writeText(text)
+    }
+
     suspend fun toggle(article: Article, kind: SavedKind) = mutex.withLock {
         val current = _saved.value.toMutableList()
         val idx = current.indexOfFirst { it.article.id == article.id }

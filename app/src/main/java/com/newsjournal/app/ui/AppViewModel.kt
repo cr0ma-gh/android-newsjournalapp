@@ -1,11 +1,9 @@
 package com.newsjournal.app.ui
 
 import android.app.Application
-import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.newsjournal.app.data.Article
-import com.newsjournal.app.data.ClaudeNewsService
 import com.newsjournal.app.data.NewsStore
 import com.newsjournal.app.data.SavedArticle
 import com.newsjournal.app.data.SavedKind
@@ -13,6 +11,7 @@ import com.newsjournal.app.data.SettingsRepository
 import com.newsjournal.app.data.UserPrefs
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import com.newsjournal.app.data.DeepDiveWorker
 import com.newsjournal.app.data.RefreshWorker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -38,7 +37,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     private val settings = SettingsRepository(app)
     private val store = NewsStore(app)
-    private val service = ClaudeNewsService()
 
     val prefs: StateFlow<UserPrefs> =
         settings.prefs.stateIn(viewModelScope, SharingStarted.Eagerly, UserPrefs())
@@ -106,20 +104,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val observedDeepDives = mutableSetOf<String>()
+
+    /** Da chiamare quando si apre un articolo: carica l'approfondimento salvato o in corso. */
+    fun watchDeepDive(articleId: String) {
+        if (!observedDeepDives.add(articleId)) return
+        viewModelScope.launch {
+            store.loadDeepDive(articleId)?.let { text ->
+                _deepDives.update { it + (articleId to DeepDiveState(text = text)) }
+            }
+            WorkManager.getInstance(getApplication())
+                .getWorkInfosForUniqueWorkFlow(DeepDiveWorker.uniqueName(articleId))
+                .collect { infos ->
+                    val info = infos.lastOrNull() ?: return@collect
+                    val state = when (info.state) {
+                        WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING, WorkInfo.State.BLOCKED -> DeepDiveState(loading = true)
+                        WorkInfo.State.SUCCEEDED -> DeepDiveState(text = store.loadDeepDive(articleId))
+                        WorkInfo.State.FAILED -> DeepDiveState(
+                            error = info.outputData.getString(RefreshWorker.KEY_ERROR) ?: "Approfondimento non riuscito",
+                        )
+                        WorkInfo.State.CANCELLED -> DeepDiveState()
+                    }
+                    _deepDives.update { it + (articleId to state) }
+                }
+        }
+    }
+
     fun deepDive(article: Article) {
         val current = _deepDives.value[article.id]
         if (current?.loading == true || current?.text != null) return
         _deepDives.update { it + (article.id to DeepDiveState(loading = true)) }
-        viewModelScope.launch {
-            val result = runCatching { service.deepDive(prefs.value, article) }
-                .onFailure { Log.e("NewsJournal", "Approfondimento fallito", it) }
-            _deepDives.update {
-                it + (article.id to result.fold(
-                    onSuccess = { text -> DeepDiveState(text = text) },
-                    onFailure = { e -> DeepDiveState(error = e.message ?: "Errore sconosciuto") },
-                ))
-            }
-        }
+        watchDeepDive(article.id)
+        // KEEP non duplica un lavoro in corso; dopo un errore il lavoro finito viene sostituito.
+        DeepDiveWorker.enqueue(getApplication(), article)
     }
 
     fun toggle(article: Article, kind: SavedKind) {

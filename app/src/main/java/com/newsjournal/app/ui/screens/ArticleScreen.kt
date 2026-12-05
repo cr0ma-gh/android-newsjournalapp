@@ -40,6 +40,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +68,7 @@ fun ArticleScreen(vm: AppViewModel, articleId: String, onBack: () -> Unit) {
     val article = vm.findArticle(articleId)
     val context = LocalContext.current
     val savedState = saved.firstOrNull { it.article.id == articleId }
+    LaunchedEffect(articleId) { vm.watchDeepDive(articleId) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -222,7 +224,7 @@ private fun ArticleBody(
             deepDive?.loading == true -> Row(verticalAlignment = Alignment.CenterVertically) {
                 CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
                 Spacer(Modifier.width(12.dp))
-                Text("Claude sta leggendo l'articolo e le altre fonti…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Claude sta leggendo l'articolo e le altre fonti… Puoi anche uscire dall'app.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             deepDive?.text != null -> Text(deepDive.text, style = MaterialTheme.typography.bodyLarge)
             else -> {

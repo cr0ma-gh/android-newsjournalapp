@@ -5,7 +5,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
+import com.newsjournal.app.data.Article
+import com.newsjournal.app.data.DeepDiveWorker
 import com.newsjournal.app.data.RefreshWorker
+import kotlinx.serialization.json.Json
 import com.newsjournal.app.data.SettingsRepository
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
@@ -24,6 +27,20 @@ class RefreshWorkerTest {
         SettingsRepository(ctx).update { it.copy(apiKey = "sk-ant-fake") }
         val worker = TestListenableWorkerBuilder<RefreshWorker>(ctx)
             .setInputData(workDataOf(RefreshWorker.KEY_FEED to RefreshWorker.FEED_TOP))
+            .build()
+        val result = worker.doWork()
+        assertTrue(result is ListenableWorker.Result.Failure)
+        val error = result.outputData.getString(RefreshWorker.KEY_ERROR).orEmpty()
+        assertTrue(error, error.contains("API key non valida"))
+    }
+
+    @Test
+    fun deepDiveWorkerReachesClaudeAndReportsError() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        SettingsRepository(ctx).update { it.copy(apiKey = "sk-ant-fake") }
+        val article = Article(id = "x1", title = "Test", url = "https://example.com/a")
+        val worker = TestListenableWorkerBuilder<DeepDiveWorker>(ctx)
+            .setInputData(workDataOf("article" to Json.encodeToString(Article.serializer(), article)))
             .build()
         val result = worker.doWork()
         assertTrue(result is ListenableWorker.Result.Failure)

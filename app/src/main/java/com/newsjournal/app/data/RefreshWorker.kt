@@ -18,6 +18,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import kotlinx.coroutines.flow.first
+import kotlinx.serialization.json.Json
 
 /**
  * Aggiorna una sezione come lavoro di sistema: Android mantiene l'accesso alla rete anche se
@@ -41,23 +42,8 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         }
     }
 
-    /** Usato solo su Android 11 e precedenti, dove il lavoro urgente gira come servizio. */
-    override suspend fun getForegroundInfo(): ForegroundInfo {
-        val nm = applicationContext.getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Aggiornamento notizie", NotificationManager.IMPORTANCE_LOW))
-        }
-        val notification = NotificationCompat.Builder(applicationContext, CHANNEL)
-            .setSmallIcon(android.R.drawable.stat_notify_sync)
-            .setContentTitle("Claude sta cercando le notizie…")
-            .setOngoing(true)
-            .build()
-        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            ForegroundInfo(NOTIFICATION_ID, notification)
-        }
-    }
+    override suspend fun getForegroundInfo(): ForegroundInfo =
+        foregroundInfo(applicationContext, "Claude sta cercando le notizie…")
 
     companion object {
         const val FEED_TOP = "top"
@@ -67,17 +53,74 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         private const val CHANNEL = "refresh"
         private const val NOTIFICATION_ID = 42
 
-        private val service by lazy { ClaudeNewsService() }
+        internal val service by lazy { ClaudeNewsService() }
 
         fun uniqueName(feed: String) = "refresh_$feed"
 
         fun enqueue(context: Context, feed: String) {
             val request = OneTimeWorkRequestBuilder<RefreshWorker>()
                 .setInputData(workDataOf(KEY_FEED to feed))
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .setConstraints(networkConstraint())
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
             WorkManager.getInstance(context).enqueueUniqueWork(uniqueName(feed), ExistingWorkPolicy.KEEP, request)
+        }
+
+        internal fun networkConstraint() =
+            Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+
+        /** Usato solo su Android 11 e precedenti, dove il lavoro urgente gira come servizio. */
+        internal fun foregroundInfo(context: Context, title: String): ForegroundInfo {
+        val nm = context.getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "Aggiornamento notizie", NotificationManager.IMPORTANCE_LOW))
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL)
+            .setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle(title)
+            .setOngoing(true)
+            .build()
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            ForegroundInfo(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+        } else {
+            ForegroundInfo(NOTIFICATION_ID, notification)
+        }
+    }
+    }
+}
+
+/** Approfondimento di un articolo come lavoro di sistema: continua anche fuori dall'app. */
+class DeepDiveWorker(context: Context, params: WorkerParameters) : CoroutineWorker(context, params) {
+
+    override suspend fun doWork(): Result {
+        val json = inputData.getString(KEY_ARTICLE) ?: return Result.failure()
+        val article = Json { ignoreUnknownKeys = true }.decodeFromString(Article.serializer(), json)
+        val prefs = SettingsRepository(applicationContext).prefs.first()
+        return try {
+            val text = RefreshWorker.service.deepDive(prefs, article)
+            NewsStore(applicationContext).saveDeepDive(article.id, text)
+            Result.success()
+        } catch (e: Exception) {
+            Log.e("NewsJournal", "Approfondimento fallito", e)
+            Result.failure(workDataOf(RefreshWorker.KEY_ERROR to (e.message ?: "Errore sconosciuto")))
+        }
+    }
+
+    override suspend fun getForegroundInfo(): ForegroundInfo =
+        RefreshWorker.foregroundInfo(applicationContext, "Claude sta approfondendo la notizia…")
+
+    companion object {
+        private const val KEY_ARTICLE = "article"
+
+        fun uniqueName(articleId: String) = "deep_$articleId"
+
+        fun enqueue(context: Context, article: Article) {
+            val request = OneTimeWorkRequestBuilder<DeepDiveWorker>()
+                .setInputData(workDataOf(KEY_ARTICLE to Json.encodeToString(Article.serializer(), article)))
+                .setConstraints(RefreshWorker.networkConstraint())
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(uniqueName(article.id), ExistingWorkPolicy.KEEP, request)
         }
     }
 }
