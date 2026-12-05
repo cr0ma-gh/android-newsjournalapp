@@ -6,6 +6,7 @@ import com.newsjournal.app.ui.theme.NewsJournalTheme
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.newsjournal.app.data.Article
@@ -74,5 +75,11 @@ class ScreenshotTest {
         compose.onNodeWithText("Preferenze", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("../screenshots/4_preferenze.png")
+        compose.onNodeWithText("In evidenza", useUnmergedTree = true).performClick()
+        compose.waitForIdle()
+        compose.onNode(androidx.compose.ui.test.hasScrollToNodeAction())
+            .performScrollToNode(androidx.compose.ui.test.hasText("Carica altre notizie"))
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("../screenshots/5_carica_altre.png")
     }
 }

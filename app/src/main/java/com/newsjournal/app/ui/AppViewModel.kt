@@ -27,6 +27,7 @@ enum class Feed(val cacheName: String) { TOP("top"), FOR_YOU("for_you") }
 data class FeedState(
     val articles: List<Article> = emptyList(),
     val loading: Boolean = false,
+    val loadingMore: Boolean = false,
     val error: String? = null,
     val fetchedAtMillis: Long = 0L,
 )
@@ -74,8 +75,15 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun loadMore(feed: Feed) {
+        val state = feeds.getValue(feed).value
+        if (state.loading || state.loadingMore || state.articles.isEmpty()) return
+        feeds.getValue(feed).update { it.copy(loadingMore = true, error = null) }
+        RefreshWorker.enqueue(getApplication(), feed.cacheName, more = true)
+    }
+
     fun refresh(feed: Feed) {
-        if (feeds.getValue(feed).value.loading) return
+        if (feeds.getValue(feed).value.let { it.loading || it.loadingMore }) return
         feeds.getValue(feed).update { it.copy(loading = true, error = null) }
         RefreshWorker.enqueue(getApplication(), feed.cacheName)
     }
@@ -88,17 +96,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 .getWorkInfosForUniqueWorkFlow(RefreshWorker.uniqueName(feed.cacheName))
                 .collect { infos ->
                     val info = infos.lastOrNull() ?: return@collect
+                    val more = RefreshWorker.TAG_MORE in info.tags
                     when (info.state) {
                         WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING, WorkInfo.State.BLOCKED ->
-                            flow.update { it.copy(loading = true, error = null) }
+                            flow.update { if (more) it.copy(loadingMore = true, error = null) else it.copy(loading = true, error = null) }
                         WorkInfo.State.SUCCEEDED -> {
                             val snap = store.loadFeed(feed.cacheName)
                             flow.value = FeedState(snap?.articles.orEmpty(), fetchedAtMillis = snap?.fetchedAtMillis ?: 0L)
                         }
                         WorkInfo.State.FAILED -> flow.update {
-                            it.copy(loading = false, error = info.outputData.getString(RefreshWorker.KEY_ERROR) ?: "Aggiornamento non riuscito")
+                            it.copy(
+                                loading = false, loadingMore = false,
+                                error = info.outputData.getString(RefreshWorker.KEY_ERROR) ?: "Aggiornamento non riuscito",
+                            )
                         }
-                        WorkInfo.State.CANCELLED -> flow.update { it.copy(loading = false) }
+                        WorkInfo.State.CANCELLED -> flow.update { it.copy(loading = false, loadingMore = false) }
                     }
                 }
         }

@@ -52,7 +52,7 @@ class ClaudeNewsService {
     // ---------------------------------------------------------------------------------------------
     // Sezioni
 
-    suspend fun fetchTopNews(prefs: UserPrefs): List<Article> {
+    suspend fun fetchTopNews(prefs: UserPrefs, exclude: List<String> = emptyList()): List<Article> {
         val prompt = """
             Today is ${today()}. Search the web for the MOST IMPORTANT news stories of the last 24-36 hours.
             Cover both international news and news relevant to a reader in ${prefs.region}.
@@ -60,10 +60,10 @@ class ClaudeNewsService {
             society, major events). Avoid gossip and minor stories. Merge duplicates of the same event.
             Rank them from most to least important and set "importance" from 5 (historic/major) to 1.
         """.trimIndent()
-        return searchArticles(prefs, prompt)
+        return searchArticles(prefs, prompt + moreRule(exclude))
     }
 
-    suspend fun fetchForYou(prefs: UserPrefs): List<Article> {
+    suspend fun fetchForYou(prefs: UserPrefs, exclude: List<String> = emptyList()): List<Article> {
         if (!prefs.hasInterests) {
             throw ClaudeException("Aggiungi almeno un argomento o una parola chiave nelle Preferenze.")
         }
@@ -85,7 +85,15 @@ class ClaudeNewsService {
             Return the 12 most relevant and interesting stories, varied across the interests.
             In "matched_interests" list which of the reader's topics/keywords each story matches.
         """.trimIndent()
-        return searchArticles(prefs, prompt)
+        return searchArticles(prefs, prompt + moreRule(exclude))
+    }
+
+    /** Per "Carica altre notizie": chiede storie diverse da quelle già mostrate. */
+    private fun moreRule(exclude: List<String>): String {
+        if (exclude.isEmpty()) return ""
+        return "\n\nThe reader has ALREADY SEEN the stories below. Find up to 10 OTHER stories that fit the same " +
+            "criteria (they may be slightly less important or a bit older). Do not repeat any of these events, " +
+            "even from a different source:\n" + exclude.joinToString("\n") { "- $it" }
     }
 
     /** Approfondimento di un singolo articolo: Claude legge la pagina e ne fa un'analisi. */

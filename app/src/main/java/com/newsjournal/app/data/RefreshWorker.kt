@@ -28,13 +28,25 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
     override suspend fun doWork(): Result {
         val feed = inputData.getString(KEY_FEED) ?: return Result.failure()
+        val more = inputData.getBoolean(KEY_MORE, false)
         val prefs = SettingsRepository(applicationContext).prefs.first()
+        val store = NewsStore(applicationContext)
         return try {
-            val articles = when (feed) {
-                FEED_TOP -> service.fetchTopNews(prefs)
-                else -> service.fetchForYou(prefs)
+            val current = if (more) store.loadFeed(feed) else null
+            val exclude = current?.articles.orEmpty().map { it.title }
+            val fetched = when (feed) {
+                FEED_TOP -> service.fetchTopNews(prefs, exclude)
+                else -> service.fetchForYou(prefs, exclude)
             }
-            NewsStore(applicationContext).saveFeed(feed, FeedSnapshot(articles, System.currentTimeMillis()))
+            val snapshot = if (current != null) {
+                val known = current.articles.map { it.id }.toSet()
+                val added = fetched.filter { it.id !in known }
+                if (added.isEmpty()) return Result.failure(workDataOf(KEY_ERROR to "Claude non ha trovato altre notizie nuove. Riprova più tardi."))
+                current.copy(articles = current.articles + added)
+            } else {
+                FeedSnapshot(fetched, System.currentTimeMillis())
+            }
+            store.saveFeed(feed, snapshot)
             Result.success()
         } catch (e: Exception) {
             Log.e("NewsJournal", "Aggiornamento $feed fallito", e)
@@ -50,6 +62,8 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         const val FEED_FOR_YOU = "for_you"
         const val KEY_FEED = "feed"
         const val KEY_ERROR = "error"
+        const val KEY_MORE = "more"
+        const val TAG_MORE = "more"
         private const val CHANNEL = "refresh"
         private const val NOTIFICATION_ID = 42
 
@@ -57,9 +71,10 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
 
         fun uniqueName(feed: String) = "refresh_$feed"
 
-        fun enqueue(context: Context, feed: String) {
+        fun enqueue(context: Context, feed: String, more: Boolean = false) {
             val request = OneTimeWorkRequestBuilder<RefreshWorker>()
-                .setInputData(workDataOf(KEY_FEED to feed))
+                .setInputData(workDataOf(KEY_FEED to feed, KEY_MORE to more))
+                .apply { if (more) addTag(TAG_MORE) }
                 .setConstraints(networkConstraint())
                 .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .build()
