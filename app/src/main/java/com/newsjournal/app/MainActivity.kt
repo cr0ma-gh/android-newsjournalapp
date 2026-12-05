@@ -37,6 +37,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.newsjournal.app.data.Notifier
 import com.newsjournal.app.data.ReminderScheduler
 import com.newsjournal.app.ui.AppViewModel
 import com.newsjournal.app.ui.Feed
@@ -47,23 +48,27 @@ import com.newsjournal.app.ui.screens.SavedScreen
 import com.newsjournal.app.ui.theme.NewsJournalTheme
 
 class MainActivity : ComponentActivity() {
-    /** Articolo da aprire quando si tocca la notifica di un promemoria. */
-    private val openArticle = mutableStateOf<String?>(null)
+    /** Schermata da aprire quando si tocca una notifica ("top", "foryou", "article/<id>"). */
+    private val openRoute = mutableStateOf<String?>(null)
+
+    private fun routeFrom(intent: Intent?): String? =
+        intent?.getStringExtra(Notifier.EXTRA_ROUTE)
+            ?: intent?.getStringExtra(ReminderScheduler.EXTRA_ARTICLE_ID)?.let { "article/$it" }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) openArticle.value = intent?.getStringExtra(ReminderScheduler.EXTRA_ARTICLE_ID)
+        if (savedInstanceState == null) openRoute.value = routeFrom(intent)
         setContent {
             NewsJournalTheme {
-                NewsJournalApp(openArticleId = openArticle.value, onArticleOpened = { openArticle.value = null })
+                NewsJournalApp(openRoute = openRoute.value, onRouteOpened = { openRoute.value = null })
             }
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        intent.getStringExtra(ReminderScheduler.EXTRA_ARTICLE_ID)?.let { openArticle.value = it }
+        routeFrom(intent)?.let { openRoute.value = it }
     }
 }
 
@@ -77,9 +82,10 @@ private val TABS = listOf(
 )
 
 @Composable
-fun NewsJournalApp(openArticleId: String? = null, onArticleOpened: () -> Unit = {}) {
+fun NewsJournalApp(openRoute: String? = null, onRouteOpened: () -> Unit = {}) {
     val vm: AppViewModel = viewModel()
     val nav = rememberNavController()
+    AskNotificationPermissionOnce()
     // Al ritorno nell'app: nuova edizione di "In evidenza" se è cambiato il giorno
     androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) { vm.autoRefresh() }
     val backStack by nav.currentBackStackEntryAsState()
@@ -135,11 +141,13 @@ fun NewsJournalApp(openArticleId: String? = null, onArticleOpened: () -> Unit = 
             }
         }
         // Dopo NavHost, così il grafo di navigazione è già impostato.
-        LaunchedEffect(openArticleId) {
-            if (openArticleId != null) {
-                nav.navigate("article/$openArticleId") { launchSingleTop = true }
-                onArticleOpened()
+        LaunchedEffect(openRoute) {
+            when {
+                openRoute == null -> return@LaunchedEffect
+                openRoute.startsWith("article/") -> nav.navigate(openRoute) { launchSingleTop = true }
+                TABS.any { it.route == openRoute } -> nav.switchTab(openRoute)
             }
+            onRouteOpened()
         }
     }
 }
@@ -149,5 +157,25 @@ private fun NavHostController.switchTab(route: String) {
         popUpTo(graph.findStartDestination().id) { saveState = true }
         launchSingleTop = true
         restoreState = true
+    }
+}
+
+/** Su Android 13+ chiede una volta il permesso per rassegna, avvisi di fine aggiornamento e promemoria. */
+@Composable
+private fun AskNotificationPermissionOnce() {
+    if (android.os.Build.VERSION.SDK_INT < 33) return
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val launcher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) {}
+    LaunchedEffect(Unit) {
+        val prefs = context.getSharedPreferences("app", android.content.Context.MODE_PRIVATE)
+        val granted = androidx.core.content.ContextCompat.checkSelfPermission(
+            context, android.Manifest.permission.POST_NOTIFICATIONS,
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!granted && !prefs.getBoolean("asked_notifications", false)) {
+            prefs.edit().putBoolean("asked_notifications", true).apply()
+            launcher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
     }
 }

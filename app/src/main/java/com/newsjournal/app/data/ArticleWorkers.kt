@@ -26,8 +26,9 @@ private inline fun <reified W : CoroutineWorker> articleRequest(article: Article
         .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
         .build()
 
-private fun failure(e: Exception, what: String): androidx.work.ListenableWorker.Result {
+private fun failure(context: Context, article: Article, key: String, e: Exception, what: String): androidx.work.ListenableWorker.Result {
     Log.e("NewsJournal", "$what fallito", e)
+    Notifier.done(context, key, what, e.message ?: article.title, "article/${article.id}", failed = true)
     return androidx.work.ListenableWorker.Result.failure(workDataOf(RefreshWorker.KEY_ERROR to (e.message ?: "Errore sconosciuto")))
 }
 
@@ -44,9 +45,10 @@ class AskWorker(context: Context, params: WorkerParameters) : CoroutineWorker(co
             val answer = RefreshWorker.service.ask(prefs, article, chat, store.loadDeepDive(article.id))
             // Rilegge la chat: l'utente potrebbe aver aggiunto messaggi nel frattempo.
             store.saveChat(article.id, store.loadChat(article.id) + ChatMessage(fromUser = false, text = answer))
+            Notifier.done(applicationContext, uniqueName(article.id), "Claude ha risposto · ${article.title}", answer, "article/${article.id}")
             Result.success()
         } catch (e: Exception) {
-            failure(e, "Risposta")
+            failure(applicationContext, article, uniqueName(article.id), e, "Risposta")
         }
     }
 
@@ -69,9 +71,16 @@ class EventsWorker(context: Context, params: WorkerParameters) : CoroutineWorker
             val prefs = SettingsRepository(applicationContext).prefs.first()
             val events = RefreshWorker.service.findEvents(prefs, article)
             NewsStore(applicationContext).saveEvents(article.id, EventsSnapshot(events, System.currentTimeMillis()))
+            val text = if (events.isEmpty()) "Nessun evento futuro con una data in: ${article.title}"
+            else events.joinToString("\n") { "• ${it.title} — ${formatEventTime(it)}" }
+            Notifier.done(
+                applicationContext, uniqueName(article.id),
+                if (events.isEmpty()) "Ricerca eventi completata" else "${events.size} eventi trovati · imposta un promemoria",
+                text, "article/${article.id}",
+            )
             Result.success()
         } catch (e: Exception) {
-            failure(e, "Ricerca eventi")
+            failure(applicationContext, article, uniqueName(article.id), e, "Ricerca eventi")
         }
     }
 

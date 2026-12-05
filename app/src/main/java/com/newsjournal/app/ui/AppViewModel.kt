@@ -86,6 +86,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 }
             }
             cacheLoaded = true
+            com.newsjournal.app.data.DailyEditionWorker.schedule(getApplication())
             autoRefresh()
         }
     }

@@ -31,6 +31,9 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
         val more = inputData.getBoolean(KEY_MORE, false)
         val prefs = SettingsRepository(applicationContext).prefs.first()
         val store = NewsStore(applicationContext)
+        val route = if (feed == FEED_TOP) "top" else "foryou"
+        val section = if (feed == FEED_TOP) "In evidenza" else "Per te"
+        val what = if (more) "Caricamento di altre notizie" else "Aggiornamento di $section"
         return try {
             val current = if (more) store.loadFeed(feed) else null
             val exclude = current?.articles.orEmpty().map { it.title }
@@ -38,19 +41,36 @@ class RefreshWorker(context: Context, params: WorkerParameters) : CoroutineWorke
                 FEED_TOP -> service.fetchTopNews(prefs, exclude)
                 else -> service.fetchForYou(prefs, exclude)
             }
-            val snapshot = if (current != null) {
+            if (current != null) {
                 val known = current.articles.map { it.id }.toSet()
                 val added = fetched.filter { it.id !in known }
-                if (added.isEmpty()) return Result.failure(workDataOf(KEY_ERROR to "Claude non ha trovato altre notizie nuove. Riprova più tardi."))
-                current.copy(articles = current.articles + added)
+                if (added.isEmpty()) {
+                    val msg = "Claude non ha trovato altre notizie nuove. Riprova più tardi."
+                    Notifier.done(applicationContext, "more_$feed", what, msg, route, failed = true)
+                    return Result.failure(workDataOf(KEY_ERROR to msg))
+                }
+                store.saveFeed(feed, current.copy(articles = current.articles + added))
+                Notifier.done(
+                    applicationContext, "more_$feed", "Altre notizie in $section",
+                    "${added.size} nuove notizie: " + added.take(3).joinToString(" · ") { it.title }, route,
+                )
             } else {
-                FeedSnapshot(fetched, System.currentTimeMillis())
+                store.saveFeed(feed, FeedSnapshot(fetched, System.currentTimeMillis()))
+                if (feed == FEED_TOP) {
+                    Notifier.digest(applicationContext, fetched)
+                } else {
+                    Notifier.done(
+                        applicationContext, "refresh_$feed", "Per te è aggiornato",
+                        "${fetched.size} notizie scelte per te: " + fetched.take(3).joinToString(" · ") { it.title }, route,
+                    )
+                }
             }
-            store.saveFeed(feed, snapshot)
             Result.success()
         } catch (e: Exception) {
             Log.e("NewsJournal", "Aggiornamento $feed fallito", e)
-            Result.failure(workDataOf(KEY_ERROR to (e.message ?: "Errore sconosciuto")))
+            val msg = e.message ?: "Errore sconosciuto"
+            Notifier.done(applicationContext, if (more) "more_$feed" else "refresh_$feed", what, msg, route, failed = true)
+            Result.failure(workDataOf(KEY_ERROR to msg))
         }
     }
 
@@ -114,9 +134,11 @@ class DeepDiveWorker(context: Context, params: WorkerParameters) : CoroutineWork
         return try {
             val text = RefreshWorker.service.deepDive(prefs, article)
             NewsStore(applicationContext).saveDeepDive(article.id, text)
+            Notifier.done(applicationContext, "deep_${article.id}", "Approfondimento pronto", article.title, "article/${article.id}")
             Result.success()
         } catch (e: Exception) {
             Log.e("NewsJournal", "Approfondimento fallito", e)
+            Notifier.done(applicationContext, "deep_${article.id}", "Approfondimento", e.message ?: article.title, "article/${article.id}", failed = true)
             Result.failure(workDataOf(RefreshWorker.KEY_ERROR to (e.message ?: "Errore sconosciuto")))
         }
     }
