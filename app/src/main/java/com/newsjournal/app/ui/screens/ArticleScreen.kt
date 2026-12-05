@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -123,7 +124,8 @@ fun ArticleScreen(vm: AppViewModel, articleId: String, onBack: () -> Unit) {
                     context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(article.url)))
                 }
             },
-            modifier = Modifier.padding(padding),
+            // Le barre di sistema sono già nel padding dello Scaffold: imePadding aggiunge solo la parte di tastiera in più.
+            modifier = Modifier.padding(padding).consumeWindowInsets(padding),
             tags = {
                 if (article.tags.isNotEmpty()) {
                     Spacer(Modifier.height(20.dp))
@@ -179,8 +181,8 @@ private fun ArticleBody(
     Column(
         modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
             .imePadding()
+            .verticalScroll(rememberScrollState())
             .padding(horizontal = 22.dp)
             .padding(bottom = 40.dp),
     ) {
