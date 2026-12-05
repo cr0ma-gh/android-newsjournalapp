@@ -5,6 +5,7 @@ import com.anthropic.core.http.Headers
 import com.anthropic.core.http.HttpClient
 import com.anthropic.core.http.HttpRequest
 import com.anthropic.core.http.HttpResponse
+import android.util.Log
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
@@ -41,12 +42,18 @@ class FallbackDnsHttpClient(forceDoh: Boolean = false) : HttpClient {
     private val dns = object : Dns {
         override fun lookup(hostname: String): List<InetAddress> {
             val systemError = if (forceDoh) UnknownHostException("forced") else
-                try { return Dns.SYSTEM.lookup(hostname) } catch (e: UnknownHostException) { e }
-            for (resolver in resolvers) {
+                try {
+                    return Dns.SYSTEM.lookup(hostname).also { log("DNS sistema $hostname -> $it") }
+                } catch (e: UnknownHostException) {
+                    log("DNS sistema fallito per $hostname: $e"); e
+                }
+            for ((i, resolver) in resolvers.withIndex()) {
                 try {
                     val result = resolver.lookup(hostname)
+                    log("DoH #$i $hostname -> $result")
                     if (result.isNotEmpty()) return result
                 } catch (e: Exception) {
+                    log("DoH #$i fallito per $hostname: $e")
                     systemError.addSuppressed(e)
                 }
             }
@@ -62,7 +69,13 @@ class FallbackDnsHttpClient(forceDoh: Boolean = false) : HttpClient {
         .build()
 
     override fun execute(request: HttpRequest, requestOptions: RequestOptions): HttpResponse {
-        val response = ok.newCall(request.toOkHttp()).execute()
+        log("${request.method.name} ${request.url()}")
+        val response = try {
+            ok.newCall(request.toOkHttp()).execute()
+        } catch (e: Exception) {
+            log("Richiesta fallita: $e"); throw e
+        }
+        log("Risposta HTTP ${response.code}")
         val headers = Headers.builder().apply {
             response.headers.names().forEach { name -> put(name, response.headers.values(name)) }
         }.build()
@@ -98,5 +111,9 @@ class FallbackDnsHttpClient(forceDoh: Boolean = false) : HttpClient {
         val method = this.method.name
         val bodyForMethod = okBody ?: if (method in setOf("POST", "PUT", "PATCH")) RequestBody.create(null, ByteArray(0)) else null
         return builder.method(method, bodyForMethod).build()
+    }
+
+    private fun log(msg: String) {
+        runCatching { Log.i("NewsJournal", msg) }
     }
 }

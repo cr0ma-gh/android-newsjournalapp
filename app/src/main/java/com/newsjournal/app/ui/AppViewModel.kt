@@ -1,6 +1,7 @@
 package com.newsjournal.app.ui
 
 import android.app.Application
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.newsjournal.app.data.Article
@@ -88,6 +89,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 flow.value = FeedState(articles, loading = false, fetchedAtMillis = now)
                 store.saveFeed(feed.cacheName, FeedSnapshot(articles, now))
             }.onFailure { e ->
+                Log.e("NewsJournal", "Aggiornamento ${feed.name} fallito", e)
                 flow.update { it.copy(loading = false, error = e.message ?: "Errore sconosciuto") }
             }
         }
@@ -99,6 +101,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _deepDives.update { it + (article.id to DeepDiveState(loading = true)) }
         viewModelScope.launch {
             val result = runCatching { service.deepDive(prefs.value, article) }
+                .onFailure { Log.e("NewsJournal", "Approfondimento fallito", it) }
             _deepDives.update {
                 it + (article.id to result.fold(
                     onSuccess = { text -> DeepDiveState(text = text) },
