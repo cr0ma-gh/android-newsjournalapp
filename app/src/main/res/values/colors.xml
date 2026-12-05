@@ -1,0 +1,6 @@
+<resources>
+    <color name="paper">#FFEFEDE8</color>
+    <color name="paper_dark">#FF1C1B19</color>
+    <color name="rust">#FFB4532A</color>
+    <color name="bolt">#FFE0452B</color>
+</resources>
