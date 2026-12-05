@@ -44,6 +44,8 @@ class ClaudeNewsService {
             .apiKey(apiKey)
             .timeout(Duration.ofMinutes(5))
             .build()
+            // DNS del telefono con ripiego su DNS-over-HTTPS se il nome non si risolve.
+            .withOptions { it.httpClient(FallbackDnsHttpClient()) }
             .also { cachedClient = it; cachedKey = apiKey }
     }
 
@@ -156,6 +158,12 @@ class ClaudeNewsService {
         } catch (e: AnthropicServiceException) {
             throw ClaudeException("Errore da Claude (${e.statusCode()}): ${e.message}", e)
         } catch (e: AnthropicIoException) {
+            if (generateSequence<Throwable>(e) { it.cause }.any { it is java.net.UnknownHostException }) {
+                throw ClaudeException(
+                    "Il telefono non riesce a raggiungere i server di Claude, nemmeno con il DNS di riserva. " +
+                        "Controlla che l'app abbia accesso a Internet e che VPN o filtri non la blocchino.", e,
+                )
+            }
             throw ClaudeException("Connessione non riuscita (${describe(e)}). Riprova.", e)
         }
     }
