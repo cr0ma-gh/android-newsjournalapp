@@ -44,14 +44,17 @@ class ScreenshotTest {
                 "I leader europei hanno raggiunto un'intesa su un fondo comune da 150 miliardi per la difesa. L'accordo arriva dopo due giorni di negoziati.",
                 listOf("Fondo da 150 miliardi", "Acquisti congiunti di armamenti", "Voto finale a gennaio"),
                 "Segna il passo più deciso verso una difesa europea integrata.",
-                "Reuters", "https://www.reuters.com/world/europe/eu-defence", ago(3), "Mondo", 5),
+                "Reuters", "https://www.reuters.com/world/europe/eu-defence", ago(3), "Mondo", 5,
+                tags = listOf("Unione Europea", "Difesa", "Bruxelles")),
             Article("a2", "La BCE taglia i tassi di un quarto di punto",
                 "Francoforte riduce il tasso sui depositi al 1,75%, citando l'inflazione sotto controllo e la crescita debole nell'eurozona.",
                 listOf("Tasso depositi all'1,75%"), "Mutui e prestiti diventano più economici.",
-                "Il Sole 24 Ore", "https://www.ilsole24ore.com/art/bce", ago(6), "Economia", 4),
+                "Il Sole 24 Ore", "https://www.ilsole24ore.com/art/bce", ago(6), "Economia", 4,
+                tags = listOf("BCE", "Tassi di interesse", "Mutui")),
             Article("a3", "Nuovo record per la fusione nucleare in Cina",
                 "Il reattore sperimentale EAST ha mantenuto il plasma per oltre 20 minuti, un nuovo primato mondiale.",
-                emptyList(), "", "ANSA", "https://www.ansa.it/scienza", ago(26), "Scienza", 3),
+                emptyList(), "", "ANSA", "https://www.ansa.it/scienza", ago(26), "Scienza", 3,
+                tags = listOf("Fusione nucleare", "Cina", "Energia")),
         )
     }
 
@@ -59,6 +62,11 @@ class ScreenshotTest {
     fun seed() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
+        kotlinx.coroutines.runBlocking {
+            com.newsjournal.app.data.SettingsRepository(ctx).update {
+                it.copy(topics = setOf("Scienza", "Tecnologia"), followedTags = listOf("Unione Europea", "Fusione nucleare"))
+            }
+        }
         val dir = File(ctx.filesDir, "news").apply { mkdirs() }
         val now = System.currentTimeMillis()
         File(dir, "top.json").writeText(Json.encodeToString(FeedSnapshot.serializer(), FeedSnapshot(top, now)))
@@ -105,7 +113,8 @@ class ScreenshotTest {
         compose.onRoot().captureRoboImage("../screenshots/4_preferenze.png")
         compose.onNodeWithText("In evidenza", useUnmergedTree = true).performClick()
         compose.waitForIdle()
-        compose.onNode(androidx.compose.ui.test.hasScrollToNodeAction())
+        compose.onNode(androidx.compose.ui.test.hasScrollToNodeAction() and
+            androidx.compose.ui.test.SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange))
             .performScrollToNode(androidx.compose.ui.test.hasText("Carica altre notizie"))
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("../screenshots/5_carica_altre.png")

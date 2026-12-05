@@ -22,6 +22,7 @@ class SettingsRepository(private val context: Context) {
         val EXCLUDED = stringPreferencesKey("excluded")
         val REGION = stringPreferencesKey("region")
         val LANGUAGE = stringPreferencesKey("language")
+        val FOLLOWED_TAGS = stringPreferencesKey("followed_tags")
     }
 
     val prefs: Flow<UserPrefs> = context.dataStore.data.map { p -> p.toUserPrefs() }
@@ -35,6 +36,7 @@ class SettingsRepository(private val context: Context) {
         excluded = this[Keys.EXCLUDED].splitList(),
         region = this[Keys.REGION] ?: "Italia",
         language = this[Keys.LANGUAGE] ?: "italiano",
+        followedTags = this[Keys.FOLLOWED_TAGS].splitList(),
     )
 
     suspend fun update(transform: (UserPrefs) -> UserPrefs) {
@@ -48,6 +50,7 @@ class SettingsRepository(private val context: Context) {
             p[Keys.EXCLUDED] = next.excluded.joinToString(SEP)
             p[Keys.REGION] = next.region
             p[Keys.LANGUAGE] = next.language
+            p[Keys.FOLLOWED_TAGS] = next.followedTags.joinToString(SEP)
         }
     }
 

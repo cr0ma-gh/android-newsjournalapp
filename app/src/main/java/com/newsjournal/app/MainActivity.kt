@@ -80,6 +80,8 @@ private val TABS = listOf(
 fun NewsJournalApp(openArticleId: String? = null, onArticleOpened: () -> Unit = {}) {
     val vm: AppViewModel = viewModel()
     val nav = rememberNavController()
+    // Al ritorno nell'app: nuova edizione di "In evidenza" se è cambiato il giorno
+    androidx.lifecycle.compose.LifecycleEventEffect(androidx.lifecycle.Lifecycle.Event.ON_START) { vm.autoRefresh() }
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
     val showBar = TABS.any { it.route == route }

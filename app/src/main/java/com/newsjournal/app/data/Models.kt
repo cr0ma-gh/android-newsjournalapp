@@ -17,6 +17,7 @@ data class Article(
     val category: String = "",
     val importance: Int = 3,
     @SerialName("matched_interests") val matchedInterests: List<String> = emptyList(),
+    val tags: List<String> = emptyList(),
 ) {
     val domain: String
         get() = runCatching { java.net.URI(url).host.orEmpty().removePrefix("www.") }.getOrDefault("")
@@ -57,9 +58,19 @@ data class UserPrefs(
     val excluded: List<String> = emptyList(),
     val region: String = "Italia",
     val language: String = "italiano",
+    val followedTags: List<String> = emptyList(),
 ) {
-    val hasInterests: Boolean get() = topics.isNotEmpty() || keywords.isNotEmpty()
+    val hasInterests: Boolean get() = topics.isNotEmpty() || keywords.isNotEmpty() || followedTags.isNotEmpty()
+
+    fun follows(tag: String): Boolean = followedTags.any { it.equals(tag, ignoreCase = true) }
 }
+
+/** Pulisce i tag restituiti da Claude: niente "#", niente doppioni, al massimo 5. */
+fun cleanTags(tags: List<String>): List<String> =
+    tags.map { it.trim().removePrefix("#").trim() }
+        .filter { it.isNotEmpty() && it.length <= 40 }
+        .distinctBy { it.lowercase() }
+        .take(5)
 
 object ClaudeModels {
     const val DEFAULT = "claude-opus-5-5"

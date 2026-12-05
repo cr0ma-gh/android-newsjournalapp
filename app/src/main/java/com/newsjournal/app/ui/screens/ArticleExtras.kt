@@ -24,7 +24,10 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Check
+import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.NotificationsActive
 import androidx.compose.material.icons.outlined.NotificationsNone
@@ -75,6 +78,40 @@ fun SectionTitle(icon: ImageVector, title: String) {
         Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
         Spacer(Modifier.width(8.dp))
         Text(title, style = MaterialTheme.typography.titleMedium)
+    }
+}
+
+/** Tag dell'articolo: toccandone uno lo segui (o smetti di seguirlo) per i prossimi aggiornamenti di "Per te". */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+fun TagsSection(tags: List<String>, followed: List<String>, onToggle: (String) -> Unit) {
+    SectionTitle(Icons.Outlined.Tag, "Tag")
+    Spacer(Modifier.height(4.dp))
+    Text(
+        "Tocca un tag per seguirlo: nei prossimi aggiornamenti di Per te Claude cercherà altre notizie su quel tema.",
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyMedium,
+    )
+    Spacer(Modifier.height(8.dp))
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        tags.forEach { tag ->
+            val isFollowed = followed.any { it.equals(tag, ignoreCase = true) }
+            androidx.compose.material3.FilterChip(
+                selected = isFollowed,
+                onClick = { onToggle(tag) },
+                label = { Text("#$tag") },
+                leadingIcon = {
+                    Icon(
+                        if (isFollowed) Icons.Outlined.Check else Icons.Outlined.Add,
+                        contentDescription = if (isFollowed) "Smetti di seguire" else "Segui",
+                        modifier = Modifier.size(16.dp),
+                    )
+                },
+                colors = androidx.compose.material3.FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                ),
+            )
+        }
     }
 }
 

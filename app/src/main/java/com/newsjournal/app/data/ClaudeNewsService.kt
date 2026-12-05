@@ -60,12 +60,12 @@ class ClaudeNewsService {
             society, major events). Avoid gossip and minor stories. Merge duplicates of the same event.
             Rank them from most to least important and set "importance" from 5 (historic/major) to 1.
         """.trimIndent()
-        return searchArticles(prefs, prompt + moreRule(exclude))
+        return searchArticles(prefs, prompt + tagVocabulary(prefs) + moreRule(exclude))
     }
 
     suspend fun fetchForYou(prefs: UserPrefs, exclude: List<String> = emptyList()): List<Article> {
         if (!prefs.hasInterests) {
-            throw ClaudeException("Aggiungi almeno un argomento o una parola chiave nelle Preferenze.")
+            throw ClaudeException("Aggiungi almeno un argomento, una parola chiave o un tag da seguire nelle Preferenze.")
         }
         val keywordRule = when {
             prefs.keywords.isEmpty() -> ""
@@ -74,18 +74,29 @@ class ClaudeNewsService {
         }
         val topicsRule = if (prefs.topics.isEmpty()) "" else
             "The reader is interested in these topics: ${prefs.topics.joinToString(", ")}."
+        val tagsRule = if (prefs.followedTags.isEmpty()) "" else
+            "The reader FOLLOWS these tags and wants new stories about them: ${prefs.followedTags.joinToString(", ")}. " +
+                "Give them priority and include at least one story for each followed tag when recent news exists."
         val excludeRule = if (prefs.excluded.isEmpty()) "" else
             "Exclude any story about: ${prefs.excluded.joinToString(", ")}."
         val prompt = """
             Today is ${today()}. Build a personalised news selection for a reader based in ${prefs.region}.
             $topicsRule
             $keywordRule
+            $tagsRule
             $excludeRule
             Search the web for recent stories (preferably from the last 3 days) that fit these interests.
             Return the 12 most relevant and interesting stories, varied across the interests.
-            In "matched_interests" list which of the reader's topics/keywords each story matches.
+            In "matched_interests" list which of the reader's topics/keywords/followed tags each story matches.
         """.trimIndent()
-        return searchArticles(prefs, prompt + moreRule(exclude))
+        return searchArticles(prefs, prompt + tagVocabulary(prefs) + moreRule(exclude))
+    }
+
+    /** Fa riusare a Claude la grafia esatta dei tag seguiti, così restano confrontabili tra un aggiornamento e l'altro. */
+    private fun tagVocabulary(prefs: UserPrefs): String {
+        if (prefs.followedTags.isEmpty()) return ""
+        return "\n\nWhen a story is about one of these tags, use the tag with exactly this spelling: " +
+            prefs.followedTags.joinToString(", ") + "."
     }
 
     /** Per "Carica altre notizie": chiede storie diverse da quelle già mostrate. */
@@ -196,7 +207,7 @@ class ClaudeNewsService {
             val batch = parseBatch(raw)
             batch.articles
                 .filter { it.title.isNotBlank() }
-                .map { a -> a.copy(id = idFor(a), importance = a.importance.coerceIn(1, 5)) }
+                .map { a -> a.copy(id = idFor(a), importance = a.importance.coerceIn(1, 5), tags = cleanTags(a.tags)) }
                 .distinctBy { it.id }
         }
 
@@ -338,7 +349,10 @@ class ClaudeNewsService {
                   "published_at": "ISO 8601 date-time if known, else empty string",
                   "category": "one word topic, e.g. Economia",
                   "importance": 1-5,
-                  "matched_interests": ["only for personalised selections, else empty"]
+                  "matched_interests": ["only for personalised selections, else empty"],
+                  "tags": ["3-5 short, specific tags: key people, organisations, places, products or
+                           themes of the story, e.g. Unione Europea, Intelligenza artificiale, Ferrari.
+                           Capitalised, no # sign. Use the common name so the same tag recurs across stories."]
                 }
               ]
             }

@@ -69,6 +69,7 @@ fun ArticleScreen(vm: AppViewModel, articleId: String, onBack: () -> Unit) {
     val chats by vm.chats.collectAsStateWithLifecycle()
     val events by vm.events.collectAsStateWithLifecycle()
     val reminders by vm.reminders.collectAsStateWithLifecycle()
+    val prefs by vm.prefs.collectAsStateWithLifecycle()
     val article = vm.findArticle(articleId)
     val context = LocalContext.current
     val savedState = saved.firstOrNull { it.article.id == articleId }
@@ -123,6 +124,16 @@ fun ArticleScreen(vm: AppViewModel, articleId: String, onBack: () -> Unit) {
                 }
             },
             modifier = Modifier.padding(padding),
+            tags = {
+                if (article.tags.isNotEmpty()) {
+                    Spacer(Modifier.height(20.dp))
+                    TagsSection(
+                        tags = article.tags,
+                        followed = prefs.followedTags,
+                        onToggle = { tag -> if (prefs.follows(tag)) vm.unfollowTag(tag) else vm.followTag(tag) },
+                    )
+                }
+            },
         ) {
             Spacer(Modifier.height(28.dp))
             EventsSection(
@@ -162,6 +173,7 @@ private fun ArticleBody(
     onDeepDive: () -> Unit,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    tags: @Composable () -> Unit = {},
     extras: @Composable () -> Unit = {},
 ) {
     Column(
@@ -228,6 +240,8 @@ private fun ArticleBody(
                 }
             }
         }
+
+        tags()
 
         Spacer(Modifier.height(24.dp))
         Button(onClick = onOpen, enabled = article.url.isNotBlank(), modifier = Modifier.fillMaxWidth()) {

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.outlined.ErrorOutline
 import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.Button
@@ -72,22 +73,30 @@ fun FeedScreen(
     val saved by vm.saved.collectAsStateWithLifecycle()
     var searching by rememberSaveable { mutableStateOf(false) }
     var query by rememberSaveable { mutableStateOf("") }
+    var tagFilter by rememberSaveable(feed) { mutableStateOf<String?>(null) }
 
     val (title, subtitle, icon) = when (feed) {
         Feed.TOP -> Triple("In evidenza", "Le notizie più importanti", Icons.Filled.Bolt)
         Feed.FOR_YOU -> Triple(
             "Per te",
-            if (prefs.hasInterests) (prefs.topics + prefs.keywords).take(4).joinToString(" · ") else "Selezionate in base ai tuoi interessi",
+            if (prefs.hasInterests) (prefs.topics + prefs.keywords + prefs.followedTags.map { "#$it" }).take(5).joinToString(" · ")
+            else "Selezionate in base ai tuoi interessi",
             Icons.Outlined.AutoAwesome,
         )
     }
 
-    val articles = remember(state.articles, query) {
-        if (query.isBlank()) state.articles
-        else state.articles.filter { a ->
-            listOf(a.title, a.summary, a.source, a.category).any { it.contains(query, ignoreCase = true) }
+    // Tag seguiti presenti in questa lista: diventano filtri rapidi
+    val tagChips = remember(state.articles, prefs.followedTags) {
+        prefs.followedTags.filter { t -> state.articles.any { a -> a.tags.any { it.equals(t, ignoreCase = true) } } }
+    }
+    val activeTag = tagFilter?.takeIf { t -> tagChips.any { it.equals(t, ignoreCase = true) } }
+    val articles = remember(state.articles, query, activeTag) {
+        state.articles.filter { a ->
+            (query.isBlank() || (listOf(a.title, a.summary, a.source, a.category) + a.tags).any { it.contains(query, ignoreCase = true) }) &&
+                (activeTag == null || a.tags.any { it.equals(activeTag, ignoreCase = true) })
         }
     }
+    val filtering = query.isNotBlank() || activeTag != null
 
     PullToRefreshBox(
         isRefreshing = state.loading && state.articles.isNotEmpty(),
@@ -104,7 +113,7 @@ fun FeedScreen(
                     if (feed == Feed.FOR_YOU) {
                         IconButton(onClick = onOpenPreferences) { Icon(Icons.Outlined.Tune, "Preferenze") }
                     }
-                    IconButton(onClick = { vm.refresh(feed) }, enabled = !state.loading) {
+                    IconButton(onClick = { vm.refresh(feed) }, enabled = !state.loading && !(feed == Feed.TOP && state.updatedToday)) {
                         Icon(Icons.Outlined.Refresh, "Aggiorna")
                     }
                     IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
@@ -128,6 +137,8 @@ fun FeedScreen(
                 Text(
                     when {
                         state.loading -> "Claude sta cercando le notizie sul web…"
+                        feed == Feed.TOP && state.updatedToday ->
+                            "Edizione di oggi · aggiornata alle ${clock(state.fetchedAtMillis)} · la prossima domani"
                         updated == "ora" -> "Aggiornato ora · scelte da Claude"
                         updated.isNotEmpty() -> "Aggiornato $updated fa · scelte da Claude"
                         else -> "Scelte e riassunte da Claude"
@@ -156,6 +167,28 @@ fun FeedScreen(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                     )
                 }
+            }
+            if (tagChips.isNotEmpty()) {
+                item(key = "tag_filters") {
+                    androidx.compose.foundation.lazy.LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    ) {
+                        items(tagChips.size) { i ->
+                            val tag = tagChips[i]
+                            val selected = activeTag.equals(tag, ignoreCase = true)
+                            androidx.compose.material3.FilterChip(
+                                selected = selected,
+                                onClick = { tagFilter = if (selected) null else tag },
+                                label = { Text("#$tag") },
+                            )
+                        }
+                    }
+                }
+            }
+            state.notice?.let { msg ->
+                item { NoticeBanner(msg, onDismiss = { vm.dismissNotice(feed) }) }
             }
             state.error?.let { err ->
                 item { ErrorBanner(err) }
@@ -192,21 +225,22 @@ fun FeedScreen(
                 articles.isEmpty() && !state.loading -> item {
                     EmptyState(
                         icon = Icons.Outlined.Refresh,
-                        title = if (query.isBlank()) "Nessuna notizia" else "Nessun risultato",
-                        message = if (query.isBlank()) "Trascina verso il basso o tocca Aggiorna." else "Prova un'altra parola.",
+                        title = if (!filtering) "Nessuna notizia" else "Nessun risultato",
+                        message = if (!filtering) "Trascina verso il basso o tocca Aggiorna." else "Prova un altro filtro.",
                     )
                 }
                 else -> itemsIndexed(articles, key = { _, a -> a.id }) { index, article ->
                     ArticleCard(
                         article = article,
                         onClick = { onOpenArticle(article) },
-                        rank = if (feed == Feed.TOP && query.isBlank()) index + 1 else null,
-                        highlighted = index == 0 && query.isBlank(),
+                        rank = if (feed == Feed.TOP && !filtering) index + 1 else null,
+                        highlighted = index == 0 && !filtering,
                         saved = saved.firstOrNull { it.article.id == article.id },
+                        followedTags = prefs.followedTags,
                     )
                 }
             }
-            if (articles.isNotEmpty() && query.isBlank() && !(state.loading && !state.loadingMore)) {
+            if (articles.isNotEmpty() && !filtering && !(state.loading && !state.loadingMore)) {
                 item(key = "load_more") {
                     LoadMoreFooter(loading = state.loadingMore, error = state.error, onClick = { vm.loadMore(feed) })
                 }
@@ -240,6 +274,26 @@ private fun LoadMoreFooter(loading: Boolean, error: String?, onClick: () -> Unit
                 Spacer(Modifier.width(8.dp))
                 Text("Carica altre notizie")
             }
+        }
+    }
+}
+
+private fun clock(millis: Long): String =
+    java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+        .format(java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()))
+
+@Composable
+private fun NoticeBanner(message: String, onDismiss: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+    ) {
+        Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Outlined.Schedule, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
+            Spacer(Modifier.width(10.dp))
+            Text(message, color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Chiudi", tint = MaterialTheme.colorScheme.onPrimaryContainer) }
         }
     }
 }

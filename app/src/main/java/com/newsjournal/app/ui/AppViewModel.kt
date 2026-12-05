@@ -36,7 +36,16 @@ data class FeedState(
     val loadingMore: Boolean = false,
     val error: String? = null,
     val fetchedAtMillis: Long = 0L,
-)
+    /** Messaggio informativo (non un errore), es. "In evidenza si aggiorna una volta al giorno". */
+    val notice: String? = null,
+) {
+    val updatedToday: Boolean get() = fetchedAtMillis > 0 && isToday(fetchedAtMillis)
+}
+
+fun isToday(millis: Long): Boolean {
+    val zone = java.time.ZoneId.systemDefault()
+    return java.time.Instant.ofEpochMilli(millis).atZone(zone).toLocalDate() == java.time.LocalDate.now(zone)
+}
 
 data class DeepDiveState(val loading: Boolean = false, val text: String? = null, val error: String? = null)
 
@@ -76,17 +85,39 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     feeds.getValue(f).value = FeedState(snap.articles, fetchedAtMillis = snap.fetchedAtMillis)
                 }
             }
-            val p = settings.prefs.first()
-            if (p.apiKey.isNotBlank()) {
-                Feed.entries.forEach { f ->
-                    val state = feeds.getValue(f).value
-                    val stale = System.currentTimeMillis() - state.fetchedAtMillis > STALE_AFTER_MS
-                    val canRun = f == Feed.TOP || p.hasInterests
-                    if (stale && canRun) refresh(f)
-                }
-            }
+            cacheLoaded = true
+            autoRefresh()
         }
     }
+
+    private var cacheLoaded = false
+
+    /**
+     * Aggiornamenti automatici: "In evidenza" una sola volta al giorno (la prima apertura del giorno),
+     * "Per te" quando le notizie hanno più di qualche ora.
+     */
+    fun autoRefresh() {
+        if (!cacheLoaded) return
+        viewModelScope.launch {
+            val p = settings.prefs.first()
+            if (p.apiKey.isBlank()) return@launch
+            val top = feeds.getValue(Feed.TOP).value
+            if (!top.updatedToday && top.error == null) refresh(Feed.TOP)
+            val forYou = feeds.getValue(Feed.FOR_YOU).value
+            val stale = System.currentTimeMillis() - forYou.fetchedAtMillis > STALE_AFTER_MS
+            if (stale && p.hasInterests && forYou.error == null) refresh(Feed.FOR_YOU)
+        }
+    }
+
+    fun followTag(tag: String) = updatePrefs { p ->
+        if (p.follows(tag)) p else p.copy(followedTags = p.followedTags + tag.trim())
+    }
+
+    fun unfollowTag(tag: String) = updatePrefs { p ->
+        p.copy(followedTags = p.followedTags.filterNot { it.equals(tag, ignoreCase = true) })
+    }
+
+    fun dismissNotice(feed: Feed) = feeds.getValue(feed).update { it.copy(notice = null) }
 
     fun loadMore(feed: Feed) {
         val state = feeds.getValue(feed).value
@@ -96,8 +127,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refresh(feed: Feed) {
-        if (feeds.getValue(feed).value.let { it.loading || it.loadingMore }) return
-        feeds.getValue(feed).update { it.copy(loading = true, error = null) }
+        val state = feeds.getValue(feed).value
+        if (state.loading || state.loadingMore) return
+        if (feed == Feed.TOP && state.updatedToday && state.articles.isNotEmpty()) {
+            feeds.getValue(feed).update {
+                it.copy(notice = "In evidenza si aggiorna una volta al giorno: la prossima edizione arriva domani. " +
+                    "Puoi comunque caricare altre notizie in fondo alla lista.")
+            }
+            return
+        }
+        feeds.getValue(feed).update { it.copy(loading = true, error = null, notice = null) }
         RefreshWorker.enqueue(getApplication(), feed.cacheName)
     }
 

@@ -25,6 +25,7 @@ import androidx.compose.material.icons.outlined.Block
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Tag
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.Button
@@ -143,6 +144,23 @@ fun PreferencesScreen(vm: AppViewModel, onDone: () -> Unit) {
                 }
             }
         }
+
+        // --- Tag seguiti
+        Spacer(Modifier.height(12.dp))
+        SectionTitle("Tag seguiti")
+        GroupCard {
+            prefs.followedTags.forEach { tag ->
+                KeywordRow(Icons.Outlined.Tag, tag, onRemove = { vm.unfollowTag(tag) })
+                HorizontalDivider(Modifier.padding(start = 48.dp), color = MaterialTheme.colorScheme.outlineVariant)
+            }
+            AddKeywordField("Segui un tag (es. Unione Europea)") { tag -> vm.followTag(tag) }
+        }
+        Text(
+            "Puoi seguire un tag anche toccandolo nella pagina di una notizia.",
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+        )
 
         // --- Esclusioni
         Spacer(Modifier.height(12.dp))

@@ -43,6 +43,7 @@ fun ArticleCard(
     rank: Int? = null,
     highlighted: Boolean = false,
     saved: SavedArticle? = null,
+    followedTags: List<String> = emptyList(),
 ) {
     val content: @Composable () -> Unit = {
         Row(Modifier.padding(horizontal = 14.dp, vertical = 14.dp)) {
@@ -88,6 +89,10 @@ fun ArticleCard(
                     maxLines = 4,
                     overflow = TextOverflow.Ellipsis,
                 )
+                if (article.tags.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    TagLine(article.tags, followedTags)
+                }
                 if (saved != null && !saved.isEmpty) {
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -113,6 +118,28 @@ fun ArticleCard(
             HorizontalDivider(Modifier.padding(start = 62.dp, end = 8.dp), color = MaterialTheme.colorScheme.outlineVariant)
         }
     }
+}
+
+/** Tag in forma compatta "#tag", con quelli seguiti evidenziati. */
+@Composable
+fun TagLine(tags: List<String>, followed: List<String>) {
+    val primary = MaterialTheme.colorScheme.primary
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val text = androidx.compose.ui.text.buildAnnotatedString {
+        tags.forEachIndexed { i, tag ->
+            if (i > 0) append("  ")
+            val isFollowed = followed.any { it.equals(tag, ignoreCase = true) }
+            pushStyle(
+                androidx.compose.ui.text.SpanStyle(
+                    color = if (isFollowed) primary else muted,
+                    fontWeight = if (isFollowed) FontWeight.Bold else FontWeight.Medium,
+                ),
+            )
+            append("#" + tag.replace(" ", "\u00A0"))
+            pop()
+        }
+    }
+    Text(text, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
 }
 
 @Composable
