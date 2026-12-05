@@ -6,12 +6,14 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.newsjournal.app.data.Article
 import com.newsjournal.app.data.ClaudeNewsService
-import com.newsjournal.app.data.FeedSnapshot
 import com.newsjournal.app.data.NewsStore
 import com.newsjournal.app.data.SavedArticle
 import com.newsjournal.app.data.SavedKind
 import com.newsjournal.app.data.SettingsRepository
 import com.newsjournal.app.data.UserPrefs
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import com.newsjournal.app.data.RefreshWorker
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -56,6 +58,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     init {
         viewModelScope.launch {
             store.init()
+            Feed.entries.forEach { observeWork(it) }
             Feed.entries.forEach { f ->
                 store.loadFeed(f.cacheName)?.let { snap ->
                     feeds.getValue(f).value = FeedState(snap.articles, fetchedAtMillis = snap.fetchedAtMillis)
@@ -74,24 +77,32 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun refresh(feed: Feed) {
+        if (feeds.getValue(feed).value.loading) return
+        feeds.getValue(feed).update { it.copy(loading = true, error = null) }
+        RefreshWorker.enqueue(getApplication(), feed.cacheName)
+    }
+
+    /** Segue lo stato dei lavori di aggiornamento e ricarica la cache quando finiscono. */
+    private fun observeWork(feed: Feed) {
         val flow = feeds.getValue(feed)
-        if (flow.value.loading) return
-        flow.update { it.copy(loading = true, error = null) }
         viewModelScope.launch {
-            val p = prefs.value.takeIf { it.apiKey.isNotBlank() } ?: settings.prefs.first()
-            runCatching {
-                when (feed) {
-                    Feed.TOP -> service.fetchTopNews(p)
-                    Feed.FOR_YOU -> service.fetchForYou(p)
+            WorkManager.getInstance(getApplication())
+                .getWorkInfosForUniqueWorkFlow(RefreshWorker.uniqueName(feed.cacheName))
+                .collect { infos ->
+                    val info = infos.lastOrNull() ?: return@collect
+                    when (info.state) {
+                        WorkInfo.State.ENQUEUED, WorkInfo.State.RUNNING, WorkInfo.State.BLOCKED ->
+                            flow.update { it.copy(loading = true, error = null) }
+                        WorkInfo.State.SUCCEEDED -> {
+                            val snap = store.loadFeed(feed.cacheName)
+                            flow.value = FeedState(snap?.articles.orEmpty(), fetchedAtMillis = snap?.fetchedAtMillis ?: 0L)
+                        }
+                        WorkInfo.State.FAILED -> flow.update {
+                            it.copy(loading = false, error = info.outputData.getString(RefreshWorker.KEY_ERROR) ?: "Aggiornamento non riuscito")
+                        }
+                        WorkInfo.State.CANCELLED -> flow.update { it.copy(loading = false) }
+                    }
                 }
-            }.onSuccess { articles ->
-                val now = System.currentTimeMillis()
-                flow.value = FeedState(articles, loading = false, fetchedAtMillis = now)
-                store.saveFeed(feed.cacheName, FeedSnapshot(articles, now))
-            }.onFailure { e ->
-                Log.e("NewsJournal", "Aggiornamento ${feed.name} fallito", e)
-                flow.update { it.copy(loading = false, error = e.message ?: "Errore sconosciuto") }
-            }
         }
     }
 

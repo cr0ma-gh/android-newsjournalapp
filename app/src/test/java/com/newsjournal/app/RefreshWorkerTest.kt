@@ -1,0 +1,33 @@
+package com.newsjournal.app
+
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
+import androidx.work.ListenableWorker
+import androidx.work.testing.TestListenableWorkerBuilder
+import androidx.work.workDataOf
+import com.newsjournal.app.data.RefreshWorker
+import com.newsjournal.app.data.SettingsRepository
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/** Il worker chiama davvero Claude: con una chiave finta deve tornare l'errore "API key non valida". */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class RefreshWorkerTest {
+    @Test
+    fun workerReachesClaudeAndReportsError() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        SettingsRepository(ctx).update { it.copy(apiKey = "sk-ant-fake") }
+        val worker = TestListenableWorkerBuilder<RefreshWorker>(ctx)
+            .setInputData(workDataOf(RefreshWorker.KEY_FEED to RefreshWorker.FEED_TOP))
+            .build()
+        val result = worker.doWork()
+        assertTrue(result is ListenableWorker.Result.Failure)
+        val error = result.outputData.getString(RefreshWorker.KEY_ERROR).orEmpty()
+        assertTrue(error, error.contains("API key non valida"))
+    }
+}
