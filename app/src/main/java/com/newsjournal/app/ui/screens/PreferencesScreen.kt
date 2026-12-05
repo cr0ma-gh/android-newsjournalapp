@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.newsjournal.app.data.ClaudeModels
+import com.newsjournal.app.data.UserPrefs
 import com.newsjournal.app.data.DEFAULT_TOPICS
 import com.newsjournal.app.ui.AppViewModel
 import com.newsjournal.app.ui.Feed
@@ -194,6 +195,41 @@ fun PreferencesScreen(vm: AppViewModel, onDone: () -> Unit) {
             enabled = prefs.hasInterests && prefs.apiKey.isNotBlank(),
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         ) { Text("Aggiorna le notizie Per te") }
+
+        // --- Quantità di notizie
+        Spacer(Modifier.height(24.dp))
+        SectionTitle("Notizie per aggiornamento")
+        GroupCard {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                Text(
+                    "NUMERO MASSIMO A OGNI AGGIORNAMENTO",
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(8.dp))
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    UserPrefs.ARTICLE_OPTIONS.forEach { n ->
+                        val selected = prefs.articlesPerRefresh == n
+                        FilterChip(
+                            selected = selected,
+                            onClick = { vm.updatePrefs { it.copy(articlesPerRefresh = n) } },
+                            label = { Text("$n") },
+                            leadingIcon = if (selected) { { Icon(Icons.Outlined.Check, null, Modifier.size(16.dp)) } } else null,
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            ),
+                        )
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Vale per In evidenza, Per te e \"Carica altre notizie\". Più notizie richiedono più ricerche: " +
+                        "l'aggiornamento è più lento e consuma più credito API.",
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
 
         // --- Claude
         Spacer(Modifier.height(24.dp))

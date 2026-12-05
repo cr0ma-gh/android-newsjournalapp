@@ -23,6 +23,7 @@ class SettingsRepository(private val context: Context) {
         val REGION = stringPreferencesKey("region")
         val LANGUAGE = stringPreferencesKey("language")
         val FOLLOWED_TAGS = stringPreferencesKey("followed_tags")
+        val ARTICLES = androidx.datastore.preferences.core.intPreferencesKey("articles_per_refresh")
     }
 
     val prefs: Flow<UserPrefs> = context.dataStore.data.map { p -> p.toUserPrefs() }
@@ -37,6 +38,7 @@ class SettingsRepository(private val context: Context) {
         region = this[Keys.REGION] ?: "Italia",
         language = this[Keys.LANGUAGE] ?: "italiano",
         followedTags = this[Keys.FOLLOWED_TAGS].splitList(),
+        articlesPerRefresh = (this[Keys.ARTICLES] ?: UserPrefs.DEFAULT_ARTICLES).coerceIn(5, 50),
     )
 
     suspend fun update(transform: (UserPrefs) -> UserPrefs) {
@@ -51,6 +53,7 @@ class SettingsRepository(private val context: Context) {
             p[Keys.REGION] = next.region
             p[Keys.LANGUAGE] = next.language
             p[Keys.FOLLOWED_TAGS] = next.followedTags.joinToString(SEP)
+            p[Keys.ARTICLES] = next.articlesPerRefresh.coerceIn(5, 50)
         }
     }
 

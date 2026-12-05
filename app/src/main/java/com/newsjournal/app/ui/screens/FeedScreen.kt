@@ -222,7 +222,8 @@ fun FeedScreen(
                         CircularProgressIndicator()
                         Spacer(Modifier.height(16.dp))
                         Text(
-                            "Claude sta leggendo le fonti e scegliendo le notizie.\nPuò richiedere fino a un minuto.",
+                            "Claude sta cercando ${prefs.articlesPerRefresh} notizie e leggendo le fonti.\n" +
+                                "Può richiedere qualche minuto: puoi anche uscire dall'app.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

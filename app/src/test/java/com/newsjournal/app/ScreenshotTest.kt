@@ -116,6 +116,10 @@ class ScreenshotTest {
         compose.onNodeWithText("Preferenze", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("../screenshots/4_preferenze.png")
+        compose.onNode(androidx.compose.ui.test.hasScrollAction())
+            .performScrollToNode(androidx.compose.ui.test.hasText("Vale per In evidenza", substring = true))
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("../screenshots/10_numero_notizie.png")
         compose.onNodeWithText("In evidenza", useUnmergedTree = true).performClick()
         compose.waitForIdle()
         compose.onNode(androidx.compose.ui.test.hasScrollToNodeAction() and

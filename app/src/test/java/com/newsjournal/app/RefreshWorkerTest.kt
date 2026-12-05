@@ -14,6 +14,7 @@ import com.newsjournal.app.data.NewsStore
 import com.newsjournal.app.data.RefreshWorker
 import kotlinx.serialization.json.Json
 import com.newsjournal.app.data.SettingsRepository
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -67,5 +68,16 @@ class RefreshWorkerTest {
             val error = result.outputData.getString(RefreshWorker.KEY_ERROR).orEmpty()
             assertTrue(error, error.contains("API key non valida"))
         }
+    }
+
+    @Test
+    fun articlesPerRefreshIsSavedAndClamped() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val repo = SettingsRepository(ctx)
+        org.junit.Assert.assertEquals(20, repo.prefs.first().articlesPerRefresh)
+        repo.update { it.copy(articlesPerRefresh = 40) }
+        org.junit.Assert.assertEquals(40, repo.prefs.first().articlesPerRefresh)
+        repo.update { it.copy(articlesPerRefresh = 500) }
+        org.junit.Assert.assertEquals(50, repo.prefs.first().articlesPerRefresh)
     }
 }

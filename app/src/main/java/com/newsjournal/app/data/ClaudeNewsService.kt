@@ -42,7 +42,7 @@ class ClaudeNewsService {
         cachedClient?.let { if (cachedKey == apiKey) return it }
         return AnthropicOkHttpClient.builder()
             .apiKey(apiKey)
-            .timeout(Duration.ofMinutes(5))
+            .timeout(Duration.ofMinutes(10))
             .build()
             // DNS del telefono con ripiego su DNS-over-HTTPS se il nome non si risolve.
             .withOptions { it.httpClient(FallbackDnsHttpClient()) }
@@ -56,11 +56,12 @@ class ClaudeNewsService {
         val prompt = """
             Today is ${today()}. Search the web for the MOST IMPORTANT news stories of the last 24-36 hours.
             Cover both international news and news relevant to a reader in ${prefs.region}.
-            Pick the 12 stories with the greatest impact (geopolitics, economy, science, technology,
-            society, major events). Avoid gossip and minor stories. Merge duplicates of the same event.
+            Pick the ${prefs.articlesPerRefresh} stories with the greatest impact (geopolitics, economy, science, technology,
+            society, major events). Avoid gossip. Merge duplicates of the same event.
+            Search several times with different queries (world, ${prefs.region}, economy, science...) so you find enough distinct stories.
             Rank them from most to least important and set "importance" from 5 (historic/major) to 1.
         """.trimIndent()
-        return searchArticles(prefs, prompt + tagVocabulary(prefs) + moreRule(exclude))
+        return searchArticles(prefs, prompt + tagVocabulary(prefs) + moreRule(exclude, prefs.articlesPerRefresh))
     }
 
     suspend fun fetchForYou(prefs: UserPrefs, exclude: List<String> = emptyList()): List<Article> {
@@ -86,10 +87,11 @@ class ClaudeNewsService {
             $tagsRule
             $excludeRule
             Search the web for recent stories (preferably from the last 3 days) that fit these interests.
-            Return the 12 most relevant and interesting stories, varied across the interests.
+            Return the ${prefs.articlesPerRefresh} most relevant and interesting stories, varied across the interests.
+            Search several times with different queries so you find enough distinct stories.
             In "matched_interests" list which of the reader's topics/keywords/followed tags each story matches.
         """.trimIndent()
-        return searchArticles(prefs, prompt + tagVocabulary(prefs) + moreRule(exclude))
+        return searchArticles(prefs, prompt + tagVocabulary(prefs) + moreRule(exclude, prefs.articlesPerRefresh))
     }
 
     /** Fa riusare a Claude la grafia esatta dei tag seguiti, così restano confrontabili tra un aggiornamento e l'altro. */
@@ -100,9 +102,9 @@ class ClaudeNewsService {
     }
 
     /** Per "Carica altre notizie": chiede storie diverse da quelle già mostrate. */
-    private fun moreRule(exclude: List<String>): String {
+    private fun moreRule(exclude: List<String>, count: Int): String {
         if (exclude.isEmpty()) return ""
-        return "\n\nThe reader has ALREADY SEEN the stories below. Find up to 10 OTHER stories that fit the same " +
+        return "\n\nThe reader has ALREADY SEEN the stories below. Find up to $count OTHER stories that fit the same " +
             "criteria (they may be slightly less important or a bit older). Do not repeat any of these events, " +
             "even from a different source:\n" + exclude.joinToString("\n") { "- $it" }
     }
@@ -203,12 +205,15 @@ class ClaudeNewsService {
     private suspend fun searchArticles(prefs: UserPrefs, task: String): List<Article> =
         withContext(Dispatchers.IO) {
             val system = NEWS_SYSTEM.replace("{lang}", prefs.language)
-            val raw = run(prefs, system, task, withFetch = false)
+            // Più notizie richieste => più ricerche consentite (tra 8 e 20).
+            val searches = (prefs.articlesPerRefresh / 2).coerceIn(8, 20).toLong()
+            val raw = run(prefs, system, listOf(Turn(true, task)), withFetch = false, BetaOutputConfig.Effort.MEDIUM, searches)
             val batch = parseBatch(raw)
             batch.articles
                 .filter { it.title.isNotBlank() }
                 .map { a -> a.copy(id = idFor(a), importance = a.importance.coerceIn(1, 5), tags = cleanTags(a.tags)) }
                 .distinctBy { it.id }
+                .take(prefs.articlesPerRefresh)
         }
 
     private fun run(prefs: UserPrefs, system: String, userPrompt: String, withFetch: Boolean): String =

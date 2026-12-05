@@ -59,7 +59,14 @@ data class UserPrefs(
     val region: String = "Italia",
     val language: String = "italiano",
     val followedTags: List<String> = emptyList(),
+    /** Quante notizie chiedere a Claude a ogni aggiornamento (e con "Carica altre notizie"). */
+    val articlesPerRefresh: Int = DEFAULT_ARTICLES,
 ) {
+    companion object {
+        const val DEFAULT_ARTICLES = 20
+        val ARTICLE_OPTIONS = listOf(10, 15, 20, 30, 40)
+    }
+
     val hasInterests: Boolean get() = topics.isNotEmpty() || keywords.isNotEmpty() || followedTags.isNotEmpty()
 
     fun follows(tag: String): Boolean = followedTags.any { it.equals(tag, ignoreCase = true) }
