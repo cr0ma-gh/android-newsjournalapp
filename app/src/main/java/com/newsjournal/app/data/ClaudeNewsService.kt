@@ -7,6 +7,7 @@ import com.anthropic.errors.AnthropicIoException
 import com.anthropic.errors.PermissionDeniedException
 import com.anthropic.errors.RateLimitException
 import com.anthropic.errors.UnauthorizedException
+import com.anthropic.helpers.BetaMessageAccumulator
 import com.anthropic.models.beta.AnthropicBeta
 import com.anthropic.models.beta.messages.BetaMessage
 import com.anthropic.models.beta.messages.BetaOutputConfig
@@ -121,7 +122,7 @@ class ClaudeNewsService {
         val client = client(prefs.apiKey)
         val builder = MessageCreateParams.builder()
             .model(prefs.model)
-            .maxTokens(16000L)
+            .maxTokens(32000L)
             .system(system)
             .addUserMessage(userPrompt)
             .addTool(BetaWebSearchTool20260318.builder().maxUses(8L).build())
@@ -132,12 +133,12 @@ class ClaudeNewsService {
         if (withFetch) builder.addTool(BetaWebFetchTool20260318.builder().maxUses(3L).build())
 
         try {
-            var response: BetaMessage = client.beta().messages().create(builder.build())
+            var response: BetaMessage = send(client, builder.build())
             // Le ricerche server-side possono mettere in pausa il turno: lo riprendiamo.
             var continuations = 0
             while (response.stopReason().orElse(null) == BetaStopReason.PAUSE_TURN && continuations < 4) {
                 builder.addMessage(response.toParam())
-                response = client.beta().messages().create(builder.build())
+                response = send(client, builder.build())
                 continuations++
             }
             when (response.stopReason().orElse(null)) {
@@ -155,8 +156,33 @@ class ClaudeNewsService {
         } catch (e: AnthropicServiceException) {
             throw ClaudeException("Errore da Claude (${e.statusCode()}): ${e.message}", e)
         } catch (e: AnthropicIoException) {
-            throw ClaudeException("Connessione non riuscita. Controlla la rete.", e)
+            throw ClaudeException("Connessione non riuscita (${describe(e)}). Riprova.", e)
         }
+    }
+
+    /**
+     * Invia la richiesta in streaming: il server manda eventi continui mentre Claude cerca sul web,
+     * così le reti mobili non chiudono la connessione per inattività. Un nuovo tentativo se cade.
+     */
+    private fun send(client: AnthropicClient, params: MessageCreateParams): BetaMessage {
+        var attempt = 0
+        while (true) {
+            try {
+                val accumulator = BetaMessageAccumulator.create()
+                client.beta().messages().createStreaming(params).use { stream ->
+                    stream.stream().forEach { accumulator.accumulate(it) }
+                }
+                return accumulator.message()
+            } catch (e: AnthropicIoException) {
+                if (++attempt > 1) throw e
+            }
+        }
+    }
+
+    private fun describe(e: Throwable): String {
+        var root: Throwable = e
+        while (root.cause != null && root.cause !== root) root = root.cause!!
+        return "${root::class.java.simpleName}: ${root.message ?: "-"}".take(160)
     }
 
     /** Testo finale: i blocchi di testo che seguono l'ultimo risultato di ricerca/fetch. */
