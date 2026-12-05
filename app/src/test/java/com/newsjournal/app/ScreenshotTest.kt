@@ -89,6 +89,11 @@ class ScreenshotTest {
         compose.setContent { NewsJournalTheme { NewsJournalApp() } }
         compose.waitUntil(5000) { compose.onAllNodes(androidx.compose.ui.test.hasText("La BCE taglia i tassi di un quarto di punto")).fetchSemanticsNodes().isNotEmpty() }
         compose.onRoot().captureRoboImage("../screenshots/1_in_evidenza.png")
+        compose.onNodeWithContentDescription("Aggiorna").performClick()
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("../screenshots/9_forza_aggiornamento.png")
+        compose.onNodeWithContentDescription("Chiudi").performClick()
+        compose.waitForIdle()
         compose.onNodeWithText("Vertice UE: accordo sul nuovo patto per la difesa comune").performClick()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("../screenshots/2_articolo.png")

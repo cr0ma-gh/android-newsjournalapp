@@ -113,7 +113,7 @@ fun FeedScreen(
                     if (feed == Feed.FOR_YOU) {
                         IconButton(onClick = onOpenPreferences) { Icon(Icons.Outlined.Tune, "Preferenze") }
                     }
-                    IconButton(onClick = { vm.refresh(feed) }, enabled = !state.loading && !(feed == Feed.TOP && state.updatedToday)) {
+                    IconButton(onClick = { vm.refresh(feed) }, enabled = !state.loading) {
                         Icon(Icons.Outlined.Refresh, "Aggiorna")
                     }
                     IconButton(onClick = { searching = !searching; if (!searching) query = "" }) {
@@ -188,7 +188,13 @@ fun FeedScreen(
                 }
             }
             state.notice?.let { msg ->
-                item { NoticeBanner(msg, onDismiss = { vm.dismissNotice(feed) }) }
+                item {
+                    NoticeBanner(
+                        msg,
+                        onDismiss = { vm.dismissNotice(feed) },
+                        action = if (feed == Feed.TOP) ("Aggiorna comunque" to { vm.refresh(feed, force = true) }) else null,
+                    )
+                }
             }
             state.error?.let { err ->
                 item { ErrorBanner(err) }
@@ -283,7 +289,7 @@ private fun clock(millis: Long): String =
         .format(java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()))
 
 @Composable
-private fun NoticeBanner(message: String, onDismiss: () -> Unit) {
+private fun NoticeBanner(message: String, onDismiss: () -> Unit, action: Pair<String, () -> Unit>? = null) {
     Surface(
         color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.6f),
         shape = RoundedCornerShape(12.dp),
@@ -292,7 +298,17 @@ private fun NoticeBanner(message: String, onDismiss: () -> Unit) {
         Row(Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Outlined.Schedule, null, tint = MaterialTheme.colorScheme.onPrimaryContainer)
             Spacer(Modifier.width(10.dp))
-            Text(message, color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 14.sp, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                Text(message, color = MaterialTheme.colorScheme.onPrimaryContainer, fontSize = 14.sp)
+                action?.let { (label, onClick) ->
+                    Spacer(Modifier.height(8.dp))
+                    androidx.compose.material3.FilledTonalButton(onClick = onClick) {
+                        Icon(Icons.Outlined.Refresh, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(label)
+                    }
+                }
+            }
             IconButton(onClick = onDismiss) { Icon(Icons.Outlined.Close, "Chiudi", tint = MaterialTheme.colorScheme.onPrimaryContainer) }
         }
     }

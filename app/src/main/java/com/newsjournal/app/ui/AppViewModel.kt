@@ -127,13 +127,14 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         RefreshWorker.enqueue(getApplication(), feed.cacheName, more = true)
     }
 
-    fun refresh(feed: Feed) {
+    /** [force] = true scavalca il limite di un'edizione al giorno di In evidenza. */
+    fun refresh(feed: Feed, force: Boolean = false) {
         val state = feeds.getValue(feed).value
         if (state.loading || state.loadingMore) return
-        if (feed == Feed.TOP && state.updatedToday && state.articles.isNotEmpty()) {
+        if (feed == Feed.TOP && !force && state.updatedToday && state.articles.isNotEmpty()) {
             feeds.getValue(feed).update {
                 it.copy(notice = "In evidenza si aggiorna una volta al giorno: la prossima edizione arriva domani. " +
-                    "Puoi comunque caricare altre notizie in fondo alla lista.")
+                    "Se vuoi puoi forzare subito una nuova edizione (consuma credito API).")
             }
             return
         }
