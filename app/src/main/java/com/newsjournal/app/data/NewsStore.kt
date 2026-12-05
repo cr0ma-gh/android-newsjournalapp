@@ -24,6 +24,7 @@ class NewsStore(context: Context) {
 
     suspend fun init() = withContext(Dispatchers.IO) {
         _saved.value = readSaved()
+        _reminders.value = readReminders()
     }
 
     suspend fun loadFeed(name: String): FeedSnapshot? = withContext(Dispatchers.IO) {
@@ -42,6 +43,52 @@ class NewsStore(context: Context) {
 
     suspend fun saveDeepDive(articleId: String, text: String) = withContext(Dispatchers.IO) {
         File(dir, "deep_$articleId.txt").writeText(text)
+    }
+
+    // --- Conversazioni sugli articoli
+    suspend fun loadChat(articleId: String): List<ChatMessage> = withContext(Dispatchers.IO) {
+        val f = File(dir, "chat_$articleId.json")
+        if (!f.exists()) emptyList()
+        else runCatching { json.decodeFromString(ListSerializer(ChatMessage.serializer()), f.readText()) }.getOrDefault(emptyList())
+    }
+
+    suspend fun saveChat(articleId: String, messages: List<ChatMessage>) = withContext(Dispatchers.IO) {
+        File(dir, "chat_$articleId.json").writeText(json.encodeToString(ListSerializer(ChatMessage.serializer()), messages))
+    }
+
+    // --- Eventi citati
+    suspend fun loadEvents(articleId: String): EventsSnapshot? = withContext(Dispatchers.IO) {
+        val f = File(dir, "events_$articleId.json")
+        if (!f.exists()) null
+        else runCatching { json.decodeFromString(EventsSnapshot.serializer(), f.readText()) }.getOrNull()
+    }
+
+    suspend fun saveEvents(articleId: String, snapshot: EventsSnapshot) = withContext(Dispatchers.IO) {
+        File(dir, "events_$articleId.json").writeText(json.encodeToString(EventsSnapshot.serializer(), snapshot))
+    }
+
+    // --- Promemoria
+    private val _reminders = MutableStateFlow<List<Reminder>>(emptyList())
+    val reminders: StateFlow<List<Reminder>> = _reminders.asStateFlow()
+
+    private fun remindersFile() = File(dir, "reminders.json")
+
+    fun readReminders(): List<Reminder> {
+        val f = remindersFile()
+        if (!f.exists()) return emptyList()
+        return runCatching { json.decodeFromString(ListSerializer(Reminder.serializer()), f.readText()) }.getOrDefault(emptyList())
+    }
+
+    suspend fun putReminder(reminder: Reminder) = mutex.withLock {
+        val list = (_reminders.value.filterNot { it.id == reminder.id } + reminder).sortedBy { it.triggerAtMillis }
+        _reminders.value = list
+        withContext(Dispatchers.IO) { remindersFile().writeText(json.encodeToString(ListSerializer(Reminder.serializer()), list)) }
+    }
+
+    suspend fun removeReminder(id: String) = mutex.withLock {
+        val list = _reminders.value.filterNot { it.id == id }
+        _reminders.value = list
+        withContext(Dispatchers.IO) { remindersFile().writeText(json.encodeToString(ListSerializer(Reminder.serializer()), list)) }
     }
 
     suspend fun toggle(article: Article, kind: SavedKind) = mutex.withLock {

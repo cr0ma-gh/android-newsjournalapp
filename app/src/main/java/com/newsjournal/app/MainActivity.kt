@@ -1,5 +1,6 @@
 package com.newsjournal.app
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -22,7 +23,9 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -34,6 +37,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.newsjournal.app.data.ReminderScheduler
 import com.newsjournal.app.ui.AppViewModel
 import com.newsjournal.app.ui.Feed
 import com.newsjournal.app.ui.screens.ArticleScreen
@@ -43,12 +47,23 @@ import com.newsjournal.app.ui.screens.SavedScreen
 import com.newsjournal.app.ui.theme.NewsJournalTheme
 
 class MainActivity : ComponentActivity() {
+    /** Articolo da aprire quando si tocca la notifica di un promemoria. */
+    private val openArticle = mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        if (savedInstanceState == null) openArticle.value = intent?.getStringExtra(ReminderScheduler.EXTRA_ARTICLE_ID)
         setContent {
-            NewsJournalTheme { NewsJournalApp() }
+            NewsJournalTheme {
+                NewsJournalApp(openArticleId = openArticle.value, onArticleOpened = { openArticle.value = null })
+            }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        intent.getStringExtra(ReminderScheduler.EXTRA_ARTICLE_ID)?.let { openArticle.value = it }
     }
 }
 
@@ -62,7 +77,7 @@ private val TABS = listOf(
 )
 
 @Composable
-fun NewsJournalApp() {
+fun NewsJournalApp(openArticleId: String? = null, onArticleOpened: () -> Unit = {}) {
     val vm: AppViewModel = viewModel()
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
@@ -115,6 +130,13 @@ fun NewsJournalApp() {
                 arguments = listOf(navArgument("id") { type = NavType.StringType }),
             ) { entry ->
                 ArticleScreen(vm, entry.arguments?.getString("id").orEmpty(), onBack = { nav.popBackStack() })
+            }
+        }
+        // Dopo NavHost, così il grafo di navigazione è già impostato.
+        LaunchedEffect(openArticleId) {
+            if (openArticleId != null) {
+                nav.navigate("article/$openArticleId") { launchSingleTop = true }
+                onArticleOpened()
             }
         }
     }

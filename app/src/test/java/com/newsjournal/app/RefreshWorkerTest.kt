@@ -6,7 +6,11 @@ import androidx.work.ListenableWorker
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
 import com.newsjournal.app.data.Article
+import com.newsjournal.app.data.AskWorker
+import com.newsjournal.app.data.ChatMessage
 import com.newsjournal.app.data.DeepDiveWorker
+import com.newsjournal.app.data.EventsWorker
+import com.newsjournal.app.data.NewsStore
 import com.newsjournal.app.data.RefreshWorker
 import kotlinx.serialization.json.Json
 import com.newsjournal.app.data.SettingsRepository
@@ -46,5 +50,22 @@ class RefreshWorkerTest {
         assertTrue(result is ListenableWorker.Result.Failure)
         val error = result.outputData.getString(RefreshWorker.KEY_ERROR).orEmpty()
         assertTrue(error, error.contains("API key non valida"))
+    }
+
+    @Test
+    fun askAndEventsWorkersReachClaudeAndReportError() = runBlocking {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        SettingsRepository(ctx).update { it.copy(apiKey = "sk-ant-fake") }
+        val article = Article(id = "x2", title = "Test", url = "https://example.com/b")
+        NewsStore(ctx).saveChat(article.id, listOf(ChatMessage(fromUser = true, text = "Cosa succede dopo?")))
+        val input = workDataOf("article" to Json.encodeToString(Article.serializer(), article))
+        for (result in listOf(
+            TestListenableWorkerBuilder<AskWorker>(ctx).setInputData(input).build().doWork(),
+            TestListenableWorkerBuilder<EventsWorker>(ctx).setInputData(input).build().doWork(),
+        )) {
+            assertTrue(result is ListenableWorker.Result.Failure)
+            val error = result.outputData.getString(RefreshWorker.KEY_ERROR).orEmpty()
+            assertTrue(error, error.contains("API key non valida"))
+        }
     }
 }

@@ -114,6 +114,78 @@ class ClaudeNewsService {
         text.trim()
     }
 
+    /**
+     * Risponde a una domanda del lettore su un articolo. [history] è la conversazione finora:
+     * l'ultimo messaggio è la domanda a cui rispondere.
+     */
+    suspend fun ask(prefs: UserPrefs, article: Article, history: List<ChatMessage>, deepDive: String?): String =
+        withContext(Dispatchers.IO) {
+            val context = buildString {
+                appendLine("Article the reader is asking about:")
+                appendLine("Title: ${article.title}")
+                appendLine("Source: ${article.source}  URL: ${article.url}")
+                if (article.publishedAt.isNotBlank()) appendLine("Published: ${article.publishedAt}")
+                appendLine("Summary: ${article.summary}")
+                if (article.keyPoints.isNotEmpty()) appendLine("Key points: ${article.keyPoints.joinToString("; ")}")
+                if (!deepDive.isNullOrBlank()) appendLine("\nEarlier in-depth briefing you wrote:\n$deepDive")
+                appendLine("\nToday is ${today()}.")
+                appendLine("\nReader's question:")
+            }
+            // Turni alternati utente/assistente; domande consecutive (es. dopo un errore) vengono unite.
+            val turns = mutableListOf<Turn>()
+            history.forEach { m ->
+                val last = turns.lastOrNull()
+                if (last != null && last.fromUser == m.fromUser) {
+                    turns[turns.lastIndex] = last.copy(text = last.text + "\n\n" + m.text)
+                } else {
+                    turns += Turn(m.fromUser, m.text)
+                }
+            }
+            if (turns.isEmpty() || !turns.last().fromUser) throw ClaudeException("Nessuna domanda da inviare.")
+            turns[0] = turns[0].copy(text = context + turns[0].text)
+            run(prefs, ASK_SYSTEM.replace("{lang}", prefs.language), turns, withFetch = true,
+                effort = BetaOutputConfig.Effort.LOW, maxSearches = 4L).trim()
+        }
+
+    /** Estrae dall'articolo gli eventi futuri con una data (per i promemoria). */
+    suspend fun findEvents(prefs: UserPrefs, article: Article): List<ArticleEvent> = withContext(Dispatchers.IO) {
+        val now = java.time.ZonedDateTime.now()
+        val prompt = """
+            Read this article and list the FUTURE events it mentions that have a date (or a date and time):
+            launches, votes, elections, matches, releases, deadlines, meetings, hearings, strikes, concerts, etc.
+            URL: ${article.url}
+            Title: ${article.title}
+            Summary: ${article.summary}
+
+            Now is ${now.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME)} (${now.zone}).
+            Only include events after now. If the article gives only a month or a vague period, skip it.
+            If the time is not stated, use only the date and set "all_day": true.
+            Convert times to the reader's time zone (${now.zone}) with the UTC offset.
+
+            Reply with ONLY this JSON, no other text:
+            {"events": [{"title": "short title in ${prefs.language}",
+                         "start": "2026-12-10T18:00:00+01:00 or 2026-12-10 for all-day",
+                         "all_day": false,
+                         "location": "place or empty",
+                         "description": "one sentence in ${prefs.language} on what happens"}]}
+            If there are no such events reply {"events": []}.
+        """.trimIndent()
+        val raw = run(prefs, EVENTS_SYSTEM, listOf(Turn(true, prompt)), withFetch = true,
+            effort = BetaOutputConfig.Effort.LOW, maxSearches = 2L)
+        val cleaned = raw.replace("```json", "").replace("```", "")
+        val start = cleaned.indexOf('{')
+        val end = cleaned.lastIndexOf('}')
+        if (start < 0 || end <= start) throw ClaudeException("Claude non ha restituito eventi leggibili. Riprova.")
+        val parsed = runCatching { json.decodeFromString(EventBatch.serializer(), cleaned.substring(start, end + 1)) }
+            .getOrElse { throw ClaudeException("Impossibile leggere gli eventi. Riprova.", it) }
+        parsed.events
+            .filter { it.title.isNotBlank() && it.startInstant() != null }
+            .filter { it.startInstant()!!.isAfter(java.time.Instant.now()) }
+            .map { e -> e.copy(id = hash("${article.id}|${e.title}|${e.start}"), articleId = article.id) }
+            .distinctBy { it.id }
+            .sortedBy { it.startInstant() }
+    }
+
     // ---------------------------------------------------------------------------------------------
     // Implementazione
 
@@ -128,19 +200,32 @@ class ClaudeNewsService {
                 .distinctBy { it.id }
         }
 
-    private fun run(prefs: UserPrefs, system: String, userPrompt: String, withFetch: Boolean): String {
+    private fun run(prefs: UserPrefs, system: String, userPrompt: String, withFetch: Boolean): String =
+        run(prefs, system, listOf(Turn(true, userPrompt)), withFetch, BetaOutputConfig.Effort.MEDIUM)
+
+    /** Un turno di conversazione: domanda dell'utente o risposta di Claude (solo testo). */
+    private data class Turn(val fromUser: Boolean, val text: String)
+
+    private fun run(
+        prefs: UserPrefs,
+        system: String,
+        turns: List<Turn>,
+        withFetch: Boolean,
+        effort: BetaOutputConfig.Effort,
+        maxSearches: Long = 8L,
+    ): String {
         val client = client(prefs.apiKey)
         val builder = MessageCreateParams.builder()
             .model(prefs.model)
             .maxTokens(32000L)
             .system(system)
-            .addUserMessage(userPrompt)
-            .addTool(BetaWebSearchTool20260318.builder().maxUses(8L).build())
-            .outputConfig(BetaOutputConfig.builder().effort(BetaOutputConfig.Effort.MEDIUM).build())
+            .addTool(BetaWebSearchTool20260318.builder().maxUses(maxSearches).build())
+            .outputConfig(BetaOutputConfig.builder().effort(effort).build())
             // Se un classificatore di sicurezza rifiuta la richiesta, il server ripiega su un altro modello.
             .addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01)
             .fallbacksDefault()
         if (withFetch) builder.addTool(BetaWebFetchTool20260318.builder().maxUses(3L).build())
+        turns.forEach { t -> if (t.fromUser) builder.addUserMessage(t.text) else builder.addAssistantMessage(t.text) }
 
         try {
             var response: BetaMessage = send(client, builder.build())
@@ -222,8 +307,9 @@ class ClaudeNewsService {
             .getOrElse { throw ClaudeException("Impossibile leggere la risposta di Claude. Riprova.", it) }
     }
 
-    private fun idFor(a: Article): String {
-        val basis = a.url.ifBlank { a.title }.lowercase(Locale.ROOT)
+    private fun idFor(a: Article): String = hash(a.url.ifBlank { a.title }.lowercase(Locale.ROOT))
+
+    private fun hash(basis: String): String {
         val digest = MessageDigest.getInstance("SHA-1").digest(basis.toByteArray())
         return digest.joinToString("") { "%02x".format(it) }.take(16)
     }
@@ -256,6 +342,21 @@ class ClaudeNewsService {
                 }
               ]
             }
+        """.trimIndent()
+
+        val ASK_SYSTEM = """
+            You answer a reader's questions about a news article inside a personal news app.
+            Use the article context provided; read the article with web fetch or search the web when
+            the context is not enough or the question needs newer facts. Be accurate and neutral,
+            separate facts from opinions, and say plainly when something is unknown or uncertain.
+            Never invent facts. Answer in {lang}, in plain text without markdown headings:
+            usually 2-6 sentences, longer only if the reader asks for detail. Use "•" for lists.
+        """.trimIndent()
+
+        val EVENTS_SYSTEM = """
+            You extract dated future events from news articles for a reminder feature. Use web fetch to
+            read the article. Be precise: only events with an explicit date in the article or its
+            reliable coverage; never guess dates. Reply with JSON only.
         """.trimIndent()
 
         val DEEP_DIVE_SYSTEM = """

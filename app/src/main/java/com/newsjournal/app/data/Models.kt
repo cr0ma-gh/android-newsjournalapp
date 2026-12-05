@@ -73,3 +73,49 @@ val DEFAULT_TOPICS = listOf(
     "Mondo", "Politica", "Economia", "Tecnologia", "Scienza",
     "Salute", "Ambiente", "Cultura", "Sport", "Spettacolo", "Motori", "Videogiochi",
 )
+
+/** Un messaggio della conversazione su un articolo. */
+@Serializable
+data class ChatMessage(
+    val fromUser: Boolean,
+    val text: String,
+    val atMillis: Long = System.currentTimeMillis(),
+)
+
+/** Un evento futuro citato in un articolo. */
+@Serializable
+data class ArticleEvent(
+    val id: String = "",
+    val articleId: String = "",
+    val title: String = "",
+    val start: String = "",
+    @SerialName("all_day") val allDay: Boolean = false,
+    val location: String = "",
+    val description: String = "",
+) {
+    /** Inizio dell'evento; per gli eventi di tutto il giorno, le 9:00 locali. */
+    fun startInstant(): java.time.Instant? {
+        val zone = java.time.ZoneId.systemDefault()
+        return runCatching { java.time.OffsetDateTime.parse(start).toInstant() }.getOrNull()
+            ?: runCatching { java.time.ZonedDateTime.parse(start).toInstant() }.getOrNull()
+            ?: runCatching { java.time.LocalDateTime.parse(start).atZone(zone).toInstant() }.getOrNull()
+            ?: runCatching { java.time.LocalDate.parse(start.take(10)).atTime(9, 0).atZone(zone).toInstant() }.getOrNull()
+    }
+}
+
+@Serializable
+data class EventBatch(val events: List<ArticleEvent> = emptyList())
+
+@Serializable
+data class EventsSnapshot(val events: List<ArticleEvent> = emptyList(), val fetchedAtMillis: Long = 0L)
+
+/** Un promemoria impostato dall'utente per un evento. */
+@Serializable
+data class Reminder(
+    val event: ArticleEvent,
+    val article: Article,
+    val triggerAtMillis: Long,
+    val label: String,
+) {
+    val id: String get() = event.id
+}

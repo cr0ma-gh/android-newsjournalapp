@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -65,10 +66,13 @@ import com.newsjournal.app.ui.components.longDate
 fun ArticleScreen(vm: AppViewModel, articleId: String, onBack: () -> Unit) {
     val saved by vm.saved.collectAsStateWithLifecycle()
     val deepDives by vm.deepDives.collectAsStateWithLifecycle()
+    val chats by vm.chats.collectAsStateWithLifecycle()
+    val events by vm.events.collectAsStateWithLifecycle()
+    val reminders by vm.reminders.collectAsStateWithLifecycle()
     val article = vm.findArticle(articleId)
     val context = LocalContext.current
     val savedState = saved.firstOrNull { it.article.id == articleId }
-    LaunchedEffect(articleId) { vm.watchDeepDive(articleId) }
+    LaunchedEffect(articleId) { vm.watchArticle(articleId) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -119,7 +123,24 @@ fun ArticleScreen(vm: AppViewModel, articleId: String, onBack: () -> Unit) {
                 }
             },
             modifier = Modifier.padding(padding),
-        )
+        ) {
+            Spacer(Modifier.height(28.dp))
+            EventsSection(
+                article = article,
+                state = events[article.id],
+                reminders = reminders,
+                onFind = { vm.findEvents(article) },
+                onSetReminder = { e, at, label -> vm.setReminder(article, e, at, label) },
+                onCancelReminder = { vm.cancelReminder(it) },
+            )
+            Spacer(Modifier.height(28.dp))
+            ChatSection(
+                state = chats[article.id],
+                onAsk = { vm.ask(article, it) },
+                onRetry = { vm.retryAsk(article) },
+                onClear = { vm.clearChat(article) },
+            )
+        }
     }
 }
 
@@ -141,11 +162,13 @@ private fun ArticleBody(
     onDeepDive: () -> Unit,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    extras: @Composable () -> Unit = {},
 ) {
     Column(
         modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
+            .imePadding()
             .padding(horizontal = 22.dp)
             .padding(bottom = 40.dp),
     ) {
@@ -241,5 +264,6 @@ private fun ArticleBody(
                 FilledTonalButton(onClick = onDeepDive) { Text("Approfondisci") }
             }
         }
+        extras()
     }
 }

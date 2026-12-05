@@ -10,7 +10,12 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
 import com.newsjournal.app.data.Article
+import com.newsjournal.app.data.ArticleEvent
+import com.newsjournal.app.data.ChatMessage
+import com.newsjournal.app.data.EventsSnapshot
 import com.newsjournal.app.data.FeedSnapshot
+import kotlinx.serialization.builtins.ListSerializer
+import androidx.compose.ui.test.onFirst
 import kotlinx.serialization.json.Json
 import org.junit.Before
 import org.junit.Rule
@@ -53,11 +58,22 @@ class ScreenshotTest {
     @Before
     fun seed() {
         val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        androidx.work.testing.WorkManagerTestInitHelper.initializeTestWorkManager(ctx)
         val dir = File(ctx.filesDir, "news").apply { mkdirs() }
         val now = System.currentTimeMillis()
         File(dir, "top.json").writeText(Json.encodeToString(FeedSnapshot.serializer(), FeedSnapshot(top, now)))
         File(dir, "for_you.json").writeText(Json.encodeToString(FeedSnapshot.serializer(), FeedSnapshot(
             top.reversed().map { it.copy(matchedInterests = listOf("Scienza", "Tecnologia")) }, now)))
+        val day = java.time.LocalDate.now().plusDays(12)
+        val events = listOf(
+            ArticleEvent("e1", "a1", "Voto finale del Parlamento europeo", "${day}T12:00:00+01:00", false, "Strasburgo", "Plenaria sul fondo comune per la difesa."),
+            ArticleEvent("e2", "a1", "Primo bando per acquisti congiunti", "${day.plusDays(40)}", true, "", "La Commissione apre le domande."),
+        )
+        File(dir, "events_a1.json").writeText(Json.encodeToString(EventsSnapshot.serializer(), EventsSnapshot(events, now)))
+        File(dir, "chat_a1.json").writeText(Json.encodeToString(ListSerializer(ChatMessage.serializer()), listOf(
+            ChatMessage(true, "L'Italia quanto contribuisce al fondo?"),
+            ChatMessage(false, "Secondo l'accordo il fondo è finanziato con debito comune, non con quote nazionali dirette: l'Italia potrà però accedere a prestiti per circa 15 miliardi."),
+        )))
     }
 
     @Test
@@ -68,6 +84,18 @@ class ScreenshotTest {
         compose.onNodeWithText("Vertice UE: accordo sul nuovo patto per la difesa comune").performClick()
         compose.waitForIdle()
         compose.onRoot().captureRoboImage("../screenshots/2_articolo.png")
+        val scroll = androidx.compose.ui.test.hasScrollAction()
+        compose.onNode(scroll).performScrollToNode(androidx.compose.ui.test.hasText("Calendario"))
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("../screenshots/6_eventi.png")
+        compose.onNode(scroll).performScrollToNode(androidx.compose.ui.test.hasText("Scrivi una domanda…"))
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("../screenshots/7_domande.png")
+        compose.onAllNodes(androidx.compose.ui.test.hasText("Promemoria")).onFirst().performClick()
+        compose.waitForIdle()
+        compose.onRoot().captureRoboImage("../screenshots/8_promemoria.png")
+        compose.onNodeWithText("Annulla").performClick()
+        compose.waitForIdle()
         compose.onNodeWithContentDescription("Indietro").performClick()
         compose.onNodeWithText("Per te", useUnmergedTree = true).performClick()
         compose.waitForIdle()
